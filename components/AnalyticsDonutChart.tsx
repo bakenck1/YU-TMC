@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useAppSettings } from "@/components/AppSettingsProvider";
-import type { AnalyticsRecord, ChartDatum } from "@/lib/analytics-dashboard";
+import type { ChartDatum } from "@/lib/analytics-dashboard";
 import type { AnalyticsChartSelection, AnalyticsChartTone } from "@/lib/analytics-chart-selection";
 import { formatAnalyticsMoney } from "@/lib/analytics-formatters";
 
@@ -56,14 +56,12 @@ export default function AnalyticsDonutChart({
   data,
   title,
   onSelect,
-  centerTotal,
   statusColors = false,
   valueKind = "count",
 }: {
   data: ChartDatum[];
   title: string;
   onSelect: (selection: AnalyticsChartSelection) => void;
-  centerTotal?: number;
   statusColors?: boolean;
   valueKind?: "count" | "money";
 }) {
@@ -79,18 +77,6 @@ export default function AnalyticsDonutChart({
   );
   const colors = useMemo(() => tones.map((tone) => TONE_COLORS[tone]), [tones]);
   const totalValue = data.reduce((sum, entry) => sum + entry.value, 0);
-  const totalUnits = useMemo(() => {
-    const uniqueRecords = new Map<string, AnalyticsRecord>();
-
-    data.forEach((entry) => {
-      entry.records.forEach((record) => uniqueRecords.set(record.id, record));
-    });
-
-    return Array.from(uniqueRecords.values()).reduce(
-      (sum, record) => sum + record.quantity,
-      0,
-    );
-  }, [data]);
 
   const drawChart = useCallback(() => {
     const canvas = canvasRef.current;
@@ -474,11 +460,13 @@ export default function AnalyticsDonutChart({
         />
 
         <div className="chart-center pointer-events-none absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center text-center leading-none">
-          <div className="chart-total text-[34px] font-bold text-gray-900">
-            {numberFormatter.format(centerTotal ?? totalUnits)}
+          <div className={`chart-total font-bold tabular-nums text-gray-900 ${valueKind === "money" ? "max-w-[150px] text-lg leading-tight" : "text-[34px]"}`}>
+            {valueKind === "money"
+              ? formatAnalyticsMoney(totalValue, locale)
+              : numberFormatter.format(totalValue)}
           </div>
           <div className="chart-unit mt-1.5 text-sm font-normal text-gray-400">
-            {t("common.units")}
+            {t(valueKind === "money" ? "analytics.totalCost" : "analytics.chartUnits")}
           </div>
         </div>
       </div>
@@ -496,7 +484,7 @@ export default function AnalyticsDonutChart({
               className="h-3 w-3 shrink-0 rounded-sm shadow-sm"
               style={{ backgroundColor: colors[index] }}
             />
-            <span className="min-w-0 flex-1 truncate text-xs text-zinc-600 group-hover:text-zinc-900">
+            <span className="min-w-0 flex-1 break-words text-xs text-zinc-600 group-hover:text-zinc-900">
               {dataLabel(entry.name)}
             </span>
             <strong className="shrink-0 text-xs font-semibold text-zinc-800">

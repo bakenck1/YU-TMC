@@ -154,7 +154,6 @@ export default function AnalyticsCharts({
           <AnalyticsDonutChart
             data={data.brands}
             title={t("analytics.brands")}
-            centerTotal={data.summary.totalItems}
             onSelect={setSelection}
           />
         </AnalyticsChartCard>
@@ -162,7 +161,6 @@ export default function AnalyticsCharts({
           <AnalyticsDonutChart
             data={data.types}
             title={t("analytics.types")}
-            centerTotal={data.summary.totalItems}
             onSelect={setSelection}
           />
         </AnalyticsChartCard>
@@ -170,7 +168,6 @@ export default function AnalyticsCharts({
           <AnalyticsDonutChart
             data={data.statuses}
             title={t("analytics.statuses")}
-            centerTotal={data.summary.totalItems}
             onSelect={setSelection}
             statusColors
           />
@@ -179,7 +176,6 @@ export default function AnalyticsCharts({
           <AnalyticsDonutChart
             data={data.locations}
             title={t("analytics.locations")}
-            centerTotal={data.summary.totalItems}
             onSelect={setSelection}
           />
         </AnalyticsChartCard>
@@ -190,7 +186,6 @@ export default function AnalyticsCharts({
           <AnalyticsDonutChart
             data={data.valueByType}
             title={t("analytics.valueByType")}
-            centerTotal={data.summary.totalItems}
             onSelect={setSelection}
             valueKind="money"
           />
@@ -199,7 +194,6 @@ export default function AnalyticsCharts({
           <AnalyticsDonutChart
             data={data.responsibles}
             title={t("analytics.responsiblePeople")}
-            centerTotal={data.summary.totalItems}
             onSelect={setSelection}
           />
         </AnalyticsChartCard>
@@ -207,7 +201,6 @@ export default function AnalyticsCharts({
           <AnalyticsDonutChart
             data={data.objects}
             title={t("analytics.objects")}
-            centerTotal={data.summary.totalItems}
             onSelect={setSelection}
           />
         </AnalyticsChartCard>
