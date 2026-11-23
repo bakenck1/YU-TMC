@@ -5,6 +5,21 @@
 фоновый обработчик push-уведомлений; резервное копирование запускается отдельным
 systemd-сервисом по timer.
 
+## Применение изменений из 1С
+
+Проверяйте и применяйте изменения вручную на странице «Интеграция 1С» (`/integrations/1c`).
+
+Если на сервере ранее установили таймер ночного обновления, отключите его:
+
+```sh
+sudo systemctl disable --now yu-inventory-one-c-enrichment.timer
+sudo systemctl stop yu-inventory-one-c-enrichment.service
+systemctl show yu-inventory-one-c-enrichment.timer -p ActiveState -p UnitFileState
+```
+
+Для установленного таймера ожидаются `ActiveState=inactive` и `UnitFileState=disabled`.
+Остановка таймера и его службы не требует перезапуска сайта.
+
 ## Подготовка сервера
 
 1. Создайте системного пользователя и каталоги:
