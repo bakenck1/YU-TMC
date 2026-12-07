@@ -41,7 +41,7 @@ test("keeps the booking directory available when a room cannot be resolved", asy
   }
 });
 
-test("checks the trusted printed QR before the inventory ID", async () => {
+test("resolves the trusted printed QR", async () => {
   const requests: { value: string | null; signal: AbortSignal | null | undefined }[] = [];
   const qrCode = "legacy%3Avalue";
   mock.method(globalThis, "fetch", async (request: string, options?: RequestInit) => {
@@ -54,7 +54,7 @@ test("checks the trusted printed QR before the inventory ID", async () => {
   ]);
 });
 
-test("falls back to the inventory ID when the QR lookup misses or is rate limited", async () => {
+test("does not switch to a different office when a printed QR is rejected", async () => {
   for (const status of [404, 429]) {
     const requests: { value: string | null; signal: AbortSignal | null | undefined }[] = [];
     const fetchMock = mock.method(globalThis, "fetch", async (request: string, options?: RequestInit) => {
@@ -63,9 +63,8 @@ test("falls back to the inventory ID when the QR lookup misses or is rate limite
         ? new Response(null, { status })
         : Response.json({ id: `tmc_${roomId}`, enabled: true });
     });
-    assert.deepEqual(await getRoomBooking(roomId, "unlinked"), { status: "available", href: `${home}?room=tmc_${roomId}` });
-    assert.deepEqual(requests.map(({ value }) => value), ["https://inventory.yu.edu.kz/rooms/qr/unlinked", `tmc_${roomId}`]);
-    assert.equal(requests[0].signal, requests[1].signal);
+    assert.deepEqual(await getRoomBooking(roomId, "unlinked"), { status: "available", href: `${home}?view=rooms` });
+    assert.deepEqual(requests.map(({ value }) => value), ["https://inventory.yu.edu.kz/rooms/qr/unlinked"]);
     fetchMock.mock.restore();
   }
 });

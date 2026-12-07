@@ -70,7 +70,7 @@ test.describe.serial("critical production journeys", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     const legacyResponse = await page.goto("/rooms/qr/legacy%253Avalue");
     expect(legacyResponse?.status()).toBe(200);
-    await expect(bookingLink).toHaveAttribute("href", "https://qabyldau.yu.edu.kz/?room=tmc_10000000-0000-4000-8000-000000000005");
+    await expect(bookingLink).toHaveAttribute("href", "https://qabyldau.yu.edu.kz/?view=rooms");
     await page.goto(qrPath);
     await expect(page).toHaveURL(new URL(qrPath, page.url()).href);
     await expect(bookingLink).toHaveAttribute("href", booking);
