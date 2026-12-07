@@ -167,8 +167,9 @@ export default function QrScanPage({
     return (
       <InventoryRoomQrScanner
         onClose={() => setMode(null)}
-        onRoomResolved={(room) => router.push(`/rooms/${room.id}?returnTo=%2Fscan`)}
+        onRoomResolved={(room) => router.push(`/rooms/${room.id}?${new URLSearchParams({ returnTo: "/scan", qr: room.qrKey })}`)}
         hintKey="scanner.openRoomHint"
+        linkToDeniedRoom
       />
     );
   }

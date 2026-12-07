@@ -6,14 +6,15 @@ export interface PublicRoomWorkspaceScreenProps {
   room: RoomWorkspaceDto | PublicRoomDto;
   authenticated: boolean;
   returnTo: string;
+  backTo?: "/scan";
   readOnly?: boolean;
   booking?: RoomBookingDto;
 }
 
-export default function PublicRoomWorkspaceScreen({ room, authenticated, returnTo, readOnly = false, booking }: PublicRoomWorkspaceScreenProps) {
+export default function PublicRoomWorkspaceScreen({ room, authenticated, returnTo, backTo, readOnly = false, booking }: PublicRoomWorkspaceScreenProps) {
   return (
     <main className="min-h-screen bg-background p-4 sm:p-6">
-      <RoomWorkspaceView room={room} authenticated={authenticated} returnTo={returnTo} readOnly={readOnly} backTo={readOnly ? "/inventory" : undefined} booking={booking} />
+      <RoomWorkspaceView room={room} authenticated={authenticated} returnTo={returnTo} readOnly={readOnly} backTo={backTo ?? (readOnly ? "/inventory" : undefined)} booking={booking} />
     </main>
   );
 }

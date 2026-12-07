@@ -12,30 +12,40 @@ import { hasPermission, type AuthorizationActor } from "@/lib/security/permissio
 export class RoomWorkspaceService {
   constructor(private readonly unitOfWork: UnitOfWork<RoomWorkspaceRepositories>) {}
 
-  async findPublicByQr(value: unknown): Promise<PublicRoomDto> {
-    const canonicalKey = parseRoomQr(value);
-    const room = await this.unitOfWork.read(({ rooms }) =>
-      rooms.findRoomByQr(canonicalKey),
-    );
-    if (!room) throw new ApplicationError("not_found", "room_not_found");
-    return { access: "authentication_required" };
-  }
-
-  async findByQr(value: unknown, actor: AuthorizationActor) {
+  async findByQr(value: unknown, actor?: AuthorizationActor): Promise<{
+    room: PublicRoomDto | RoomWorkspaceDto;
+    roomId: string;
+    qrCode: string | null;
+  }> {
     const canonicalKey = parseRoomQr(value);
     return this.unitOfWork.read(async ({ rooms }) => {
       const room = await rooms.findRoomByQr(canonicalKey);
       if (!room) throw new ApplicationError("not_found", "room_not_found");
-      return buildWorkspace(room, actor, await rooms.listRoomItems(room.id));
+      return {
+        room: actor
+          ? buildWorkspace(room, actor, await rooms.listRoomItems(room.id))
+          : { access: "authentication_required" },
+        roomId: room.id,
+        qrCode: room.qrCode,
+      };
     });
   }
 
   async findById(id: string, actor: AuthorizationActor) {
+    return (await this.findByIdWithBooking(id, actor)).room;
+  }
+
+  async findByIdWithBooking(id: string, actor: AuthorizationActor, scannedQr?: string) {
     if (!isUuid(id)) throw new ApplicationError("validation", "invalid_id");
+    const parsedQr = parseQrIdentifierInput(scannedQr);
     return this.unitOfWork.read(async ({ rooms }) => {
-      const room = await rooms.findRoomById(id);
+      const room = await rooms.findRoomById(id, parsedQr.ok ? parsedQr.canonicalKey : undefined);
       if (!room) throw new ApplicationError("not_found", "room_not_found");
-      return buildWorkspace(room, actor, await rooms.listRoomItems(room.id));
+      return {
+        room: buildWorkspace(room, actor, await rooms.listRoomItems(room.id)),
+        roomId: room.id,
+        qrCode: room.qrCode,
+      };
     });
   }
 }

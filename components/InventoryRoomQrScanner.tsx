@@ -8,6 +8,7 @@ import {
   SwitchCamera,
   X,
 } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
 import type { QrResolutionDto } from "@/lib/contracts/qr-resolution";
@@ -20,6 +21,7 @@ import { translateCampusBuilding, type TranslationKey } from "@/lib/i18n";
 
 interface ScannedRoom {
   id: string;
+  qrKey: string;
   designation: string;
   buildingName: string;
 }
@@ -28,10 +30,12 @@ export default function InventoryRoomQrScanner({
   onClose,
   onRoomResolved,
   hintKey = "scanner.roomHint",
+  linkToDeniedRoom = false,
 }: {
   onClose: () => void;
   onRoomResolved: (room: ScannedRoom) => void;
   hintKey?: TranslationKey;
+  linkToDeniedRoom?: boolean;
 }) {
   const { language, t } = useAppSettings();
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -47,6 +51,7 @@ export default function InventoryRoomQrScanner({
   const [canSwitchCamera, setCanSwitchCamera] = useState(false);
   const [resolving, setResolving] = useState(false);
   const [messageKey, setMessageKey] = useState<TranslationKey | null>(null);
+  const [deniedRoomQr, setDeniedRoomQr] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -82,6 +87,7 @@ export default function InventoryRoomQrScanner({
     }
 
     setMessageKey(null);
+    setDeniedRoomQr(null);
     setCameraState("starting");
     try {
       const video = videoRef.current;
@@ -119,13 +125,13 @@ export default function InventoryRoomQrScanner({
   }
 
   async function resolveCode(value: string) {
-    const normalized = value.trim();
-    if (!normalized || resolving) return;
+    if (!value.trim() || resolving) return;
     setResolving(true);
     setMessageKey(null);
+    setDeniedRoomQr(null);
     try {
       const response = await fetch(
-        `/api/inventory/qr/resolve?value=${encodeURIComponent(normalized)}&kind=qr&target=room`,
+        `/api/inventory/qr/resolve?value=${encodeURIComponent(value)}&kind=qr&target=room`,
         { credentials: "same-origin", cache: "no-store" },
       );
       const body = (await response.json().catch(() => null)) as
@@ -137,6 +143,9 @@ export default function InventoryRoomQrScanner({
         return;
       }
       if (resolution.status !== "resolved" || !resolution.target) {
+        if (linkToDeniedRoom && resolution.status === "denied" && resolution.qrStatus === "active") {
+          setDeniedRoomQr(resolution.canonicalKey);
+        }
         setMessageKey(resolution.status === "denied" ? "room.accessClosed" : "scanner.invalidCode");
         return;
       }
@@ -150,6 +159,7 @@ export default function InventoryRoomQrScanner({
       }
       onRoomResolved({
         id: resolution.target.id,
+        qrKey: resolution.canonicalKey,
         designation: resolution.target.roomDesignation ?? resolution.target.title,
         buildingName: resolution.target.buildingName
           ? translateCampusBuilding(language, resolution.target.buildingName)
@@ -164,7 +174,7 @@ export default function InventoryRoomQrScanner({
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-zinc-950/45 p-0 backdrop-blur-sm sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby="room-qr-scanner-title">
-      <section className="w-full rounded-t-3xl bg-white p-5 shadow-2xl sm:max-w-lg sm:rounded-3xl sm:p-6">
+      <section className="max-h-dvh w-full overflow-y-auto rounded-t-3xl bg-white p-5 shadow-2xl sm:max-h-[calc(100dvh-2rem)] sm:max-w-lg sm:rounded-3xl sm:p-6">
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 id="room-qr-scanner-title" className="text-lg font-semibold text-zinc-900">{t("scanner.roomTitle")}</h2>
@@ -173,9 +183,9 @@ export default function InventoryRoomQrScanner({
           <button type="button" onClick={() => { stopCamera(); onClose(); }} aria-label={t("common.close")} className="rounded-lg p-2 text-zinc-400 hover:bg-zinc-100"><X className="h-5 w-5" /></button>
         </div>
 
-        <div className="mt-5 overflow-hidden rounded-2xl bg-zinc-950">
-          <video ref={videoRef} muted playsInline className="aspect-video w-full object-cover" />
-          {cameraState !== "active" ? <div className="flex aspect-video flex-col items-center justify-center gap-3 px-5 text-center text-sm text-zinc-300"><ScanLine className="h-9 w-9" /><span>{t(cameraState === "unsupported" ? "scanner.browserUnsupported" : cameraState === "denied" ? "scanner.cameraDenied" : "scanner.enableCamera")}</span></div> : null}
+        <div className="relative mt-5 aspect-video overflow-hidden rounded-2xl bg-zinc-950">
+          <video ref={videoRef} muted playsInline className="h-full w-full object-cover" />
+          {cameraState !== "active" ? <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-5 text-center text-sm text-zinc-300"><ScanLine className="h-9 w-9" /><span>{t(cameraState === "unsupported" ? "scanner.browserUnsupported" : cameraState === "denied" ? "scanner.cameraDenied" : "scanner.enableCamera")}</span></div> : null}
         </div>
 
         <div className="mt-4 flex gap-2">
@@ -197,6 +207,11 @@ export default function InventoryRoomQrScanner({
           </div>
         </div>
         {messageKey ? <p role="alert" className="mt-4 rounded-xl bg-amber-50 px-3 py-2.5 text-sm text-amber-800">{t(messageKey)}</p> : null}
+        {deniedRoomQr ? (
+          <Link href={`/rooms/qr/${encodeURIComponent(deniedRoomQr)}?returnTo=%2Fscan`} className="mt-3 inline-flex min-h-11 items-center rounded-xl border border-zinc-200 px-4 font-semibold text-[#002060]">
+            {t("room.bookingTitle")}
+          </Link>
+        ) : null}
       </section>
     </div>
   );

@@ -232,9 +232,20 @@ test("printing staff resolve cabinet QR codes but cannot resolve an item or buil
   await assert.rejects(() => qrService(qrRecord()).service.resolveItemBarcodeCandidates("INV-1", actor), rejectsWithCode("forbidden"));
 });
 
+test("denied room scans can offer booking only for an active label on an active room", async () => {
+  const closed = { targetKind: "room", roomAccessMode: "closed", currentUserHasRoomItem: false } as const;
+  for (const record of [qrRecord(closed), qrRecord({ ...closed, qrStatus: "revoked" }), qrRecord({ ...closed, targetStatus: "archived" })]) {
+    const result = await qrService(record).service.resolve(QR_KEY, EMPLOYEE, "qr", "room");
+    assert.equal(result.status, "denied");
+    assert.equal(result.target, null);
+    assert.equal(result.qrStatus, record.qrStatus === "active" && record.targetStatus === "active" ? "active" : null);
+  }
+});
+
 function roomWorkspaceRecord(overrides: Partial<RoomWorkspaceRecord> = {}): RoomWorkspaceRecord {
   return {
     id: "room-1",
+    qrCode: QR_KEY,
     designation: "101",
     buildingName: "Main building",
     floorNumber: 1,
@@ -288,8 +299,10 @@ test("room workspace separates public, limited and full projections", async () =
     items,
   );
 
-  assert.deepEqual(await service.findPublicByQr(QR_KEY), {
-    access: "authentication_required",
+  assert.deepEqual(await service.findByQr(QR_KEY), {
+    room: { access: "authentication_required" },
+    roomId,
+    qrCode: QR_KEY,
   });
 
   const limited = await service.findById(roomId, {
@@ -300,11 +313,11 @@ test("room workspace separates public, limited and full projections", async () =
   assert.deepEqual(limited.items, []);
   assert.equal("buildingName" in limited, false);
 
-  const ownerLimited = await service.findByQr(QR_KEY, EMPLOYEE);
+  const { room: ownerLimited } = await service.findByQr(QR_KEY, EMPLOYEE);
   assert.equal(ownerLimited.access, "limited");
   assert.equal(ownerLimited.items.length, 2);
 
-  const full = await service.findByQr(QR_KEY, ADMIN);
+  const { room: full } = await service.findByQr(QR_KEY, ADMIN);
   assert.equal(full.access, "full");
   assert.equal(full.itemCount, 2);
   assert.equal(full.connectedCount, 1);

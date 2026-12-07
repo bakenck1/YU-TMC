@@ -40,7 +40,7 @@ test("closed cabinet never serializes foreign item data for an employee who owns
   ]);
 
   const direct = await service.findById(ROOM_ID, OWNER);
-  const scanned = await service.findByQr(QR_KEY, OWNER);
+  const { room: scanned } = await service.findByQr(QR_KEY, OWNER);
 
   assert.deepEqual(direct, scanned, "direct-ID and QR paths must use exactly the same scope");
   assert.equal(direct.access, "limited");
@@ -60,7 +60,7 @@ test("closed cabinet denial is non-enumerable and leaks no cabinet metadata", as
 
   for (const denied of [
     await service.findById(ROOM_ID, OUTSIDER),
-    await service.findByQr(QR_KEY, OUTSIDER),
+    (await service.findByQr(QR_KEY, OUTSIDER)).room,
   ]) {
     const serialized = JSON.stringify(denied);
     assert.doesNotMatch(serialized, /TOP-SECRET-ROOM/);
@@ -70,7 +70,7 @@ test("closed cabinet denial is non-enumerable and leaks no cabinet metadata", as
     assert.doesNotMatch(serialized, /Owner Employee/);
   }
 
-  const unauthenticated = await service.findPublicByQr(QR_KEY);
+  const { room: unauthenticated } = await service.findByQr(QR_KEY);
   assert.doesNotMatch(
     JSON.stringify(unauthenticated),
     /TOP-SECRET-ROOM|SECRET-BUILDING|Primary Responsible/,
@@ -128,7 +128,7 @@ test("printing staff can view every item in both open and closed cabinets by ID 
       item({ id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", inventoryNumber: "LOCAL-1", photoItemId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" }),
     ]);
     const direct = await service.findById(ROOM_ID, actor);
-    const scanned = await service.findByQr(QR_KEY, actor);
+    const { room: scanned } = await service.findByQr(QR_KEY, actor);
     assert.deepEqual(direct, scanned);
     assert.equal(direct.access, "full");
     assert.equal(direct.items.length, 2);
@@ -139,6 +139,7 @@ test("printing staff can view every item in both open and closed cabinets by ID 
 function room(accessMode: "open" | "closed"): RoomWorkspaceRecord {
   return {
     id: ROOM_ID,
+    qrCode: QR_KEY,
     designation: "TOP-SECRET-ROOM",
     buildingName: "SECRET-BUILDING",
     floorNumber: 7,
@@ -148,7 +149,7 @@ function room(accessMode: "open" | "closed"): RoomWorkspaceRecord {
     // Deliberately model the new persisted field while keeping the attack test
     // executable against the pre-change repository contract.
     accessMode,
-  } as RoomWorkspaceRecord;
+  };
 }
 
 function item(

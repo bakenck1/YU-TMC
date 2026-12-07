@@ -16,10 +16,10 @@ vi.mock("@/components/InventoryItemCodeScanner", () => ({
   ),
 }));
 vi.mock("@/components/InventoryRoomQrScanner", () => ({
-  default: ({ onRoomResolved }: { onRoomResolved(room: { id: string }): void }) => (
+  default: ({ onRoomResolved }: { onRoomResolved(room: { id: string; qrKey: string }): void }) => (
     <button
       type="button"
-      onClick={() => onRoomResolved({ id: "11111111-1111-4111-8111-111111111111" })}
+      onClick={() => onRoomResolved({ id: "11111111-1111-4111-8111-111111111111", qrKey: "legacy%3Avalue" })}
     >
       resolve room
     </button>
@@ -52,7 +52,7 @@ describe("QrScanPage", () => {
     expect(screen.queryByRole("button", { name: "scanner.itemTitle" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "scanner.roomTitle" }));
     fireEvent.click(screen.getByRole("button", { name: "resolve room" }));
-    expect(push).toHaveBeenCalledWith("/rooms/11111111-1111-4111-8111-111111111111?returnTo=%2Fscan");
+    expect(push).toHaveBeenCalledWith("/rooms/11111111-1111-4111-8111-111111111111?returnTo=%2Fscan&qr=legacy%253Avalue");
     expect(fetch).not.toHaveBeenCalled();
   });
   beforeEach(() => {
@@ -200,7 +200,7 @@ describe("QrScanPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "resolve room" }));
 
     expect(push).toHaveBeenCalledWith(
-      "/rooms/11111111-1111-4111-8111-111111111111?returnTo=%2Fscan",
+      "/rooms/11111111-1111-4111-8111-111111111111?returnTo=%2Fscan&qr=legacy%253Avalue",
     );
   });
 });

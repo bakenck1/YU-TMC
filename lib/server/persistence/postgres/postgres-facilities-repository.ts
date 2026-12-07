@@ -31,6 +31,7 @@ interface RoomRow {
   designation: string;
   floor_number: number;
   floor_label: string | null;
+  qr_code: string | null;
   updated_at: Date;
 }
 
@@ -56,16 +57,22 @@ export function createPostgresFacilitiesRepository(
       ).map(mapBuilding);
     },
 
-    async listRooms(buildingId) {
-      const values = buildingId ? [buildingId] : [];
-      const buildingFilter = buildingId ? "and r.building_id = $1" : "";
+    async listRooms(buildingId, qrKey) {
+      const values = [buildingId ?? qrKey].filter((value) => value !== undefined);
+      const filter = buildingId ? "and r.building_id = $1" : qrKey ? "and q.canonical_key = $1" : "";
+      const qrFilter = qrKey ? "" : "and q.role = 'primary'";
+      const qrValue = qrKey ? "q.canonical_key" : "nullif(q.original_value, '')";
       const result = await pool.query<RoomRow>(`
         select r.id, r.building_id, b.name as building_name,
-               r.designation, r.floor_number, r.floor_label, r.updated_at
+               r.designation, r.floor_number, r.floor_label,
+               ${qrValue} as qr_code,
+               r.updated_at
           from "yu_inventory"."rooms" r
           join "yu_inventory"."buildings" b on b.id = r.building_id
+          left join "yu_inventory"."qr_identifiers" q
+            on q.room_id = r.id and q.status = 'active' ${qrFilter}
          where r.status = 'active' and b.status = 'active'
-               ${buildingFilter}
+               ${filter}
          order by b.name_key, b.id, r.floor_number, r.designation_key, r.id
          ${sqlCollectionLimit(COLLECTION_LIMITS.facilitiesRooms)}`,
         values,
@@ -102,6 +109,7 @@ function mapRoom(row: RoomRow): FacilitiesRoom {
     designation: row.designation,
     floorNumber: Number(row.floor_number),
     floorLabel: row.floor_label,
+    qrCode: row.qr_code ?? null,
     updatedAt: new Date(row.updated_at).toISOString(),
   };
 }

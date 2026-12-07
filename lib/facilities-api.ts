@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { FacilitiesRepository } from "@/lib/contracts/facilities-api";
+import { parseQrIdentifierInput } from "@/lib/domain/qr-identifier";
 import {
   consumeExternalApiRateLimit,
   externalJson,
@@ -69,15 +70,19 @@ export async function listFacilitiesRooms(
   if (rateLimited) return rateLimited;
 
   const query = new URL(request.url).searchParams;
-  if ([...query.keys()].some((key) => key !== "buildingId") || query.getAll("buildingId").length > 1) {
+  if ([...query.keys()].some((key) => key !== "buildingId" && key !== "qr") ||
+      query.getAll("buildingId").length > 1 || query.getAll("qr").length > 1 ||
+      (query.has("buildingId") && query.has("qr"))) {
     return invalidQuery();
   }
   const buildingId = query.get("buildingId")?.trim() || undefined;
   if (buildingId && !UUID.test(buildingId)) return invalidQuery();
+  const parsedQr = parseQrIdentifierInput(query.get("qr"));
+  if (query.has("qr") && !parsedQr.ok) return invalidQuery();
 
   try {
     repository ??= createPostgresFacilitiesRepository();
-    return externalJson({ rooms: await repository.listRooms(buildingId) });
+    return externalJson({ rooms: await repository.listRooms(buildingId, parsedQr.ok ? parsedQr.canonicalKey : undefined) });
   } catch {
     return dependencyUnavailable();
   }

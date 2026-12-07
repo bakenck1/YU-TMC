@@ -119,7 +119,7 @@ export class QrResolutionService {
         status: "denied",
         canonicalKey: parsed.canonicalKey,
         format: parsed.format,
-        qrStatus: null,
+        qrStatus: record.qrStatus === "active" && record.targetStatus === "active" ? "active" : null,
         target: null,
       };
     }

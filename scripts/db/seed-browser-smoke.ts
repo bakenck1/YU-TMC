@@ -82,6 +82,13 @@ async function main() {
       ["YUQ1:00000000000000000000000000", fixture.roomId, fixture.adminId],
     );
     await client.query(
+      `insert into "yu_inventory"."qr_identifiers"
+         (id, original_value, canonical_key, format, target_kind, role, room_id, created_by)
+       values ('10000000-0000-4000-8000-000000000013', $1, $1,
+         'legacy_raw', 'room', 'alias', $2, $3)`,
+      ["legacy%3Avalue", fixture.roomId, fixture.adminId],
+    );
+    await client.query(
       `insert into "yu_inventory"."items"
          (id, name, item_type, quantity, unit_price, room_id, inventory_number_kind,
           inventory_number, inventory_number_key, status, condition, connection_status,
@@ -108,6 +115,13 @@ async function main() {
     await client.query(`insert into yu_inventory.rooms
       (id,building_id,designation,designation_key,floor_number,access_mode,created_by,updated_by)
       values ('10000000-0000-4000-8000-000000000010',$1,'E2E-Closed','e2e-closed',1,'closed',$2,$2)`, [fixture.buildingId, fixture.adminId]);
+    await client.query(
+      `insert into "yu_inventory"."qr_identifiers"
+         (id, original_value, canonical_key, format, target_kind, role, room_id, created_by)
+       values ('10000000-0000-4000-8000-000000000014', $1, $1,
+         'generated_v1', 'room', 'primary', '10000000-0000-4000-8000-000000000010', $2)`,
+      ["YUQ1:00000000000000000000000001", fixture.adminId],
+    );
     await client.query(`insert into yu_inventory.items
       (id,name,room_id,inventory_number_kind,inventory_number,inventory_number_key,created_by,updated_by)
       values ('10000000-0000-4000-8000-000000000011','Hidden cabinet evidence','10000000-0000-4000-8000-000000000010','official','E2E-HIDDEN','e2e-hidden',$1,$1)`, [fixture.adminId]);

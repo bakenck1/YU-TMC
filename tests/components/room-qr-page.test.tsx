@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
   resolveUser: vi.fn(),
   findRoomByQr: vi.fn(),
   listRoomItems: vi.fn(),
+  getRoomBooking: vi.fn(),
 }));
 
 vi.mock("next/headers", () => ({
@@ -20,7 +21,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/lib/security/session", () => ({ SESSION_COOKIE_NAME: "session" }));
 vi.mock("@/lib/server/room-booking", () => ({
-  getRoomBooking: async () => ({ status: "hidden" }),
+  getRoomBooking: state.getRoomBooking,
 }));
 vi.mock("@/lib/server/security/request-user", () => ({
   resolveCurrentUserToken: state.resolveUser,
@@ -33,6 +34,7 @@ vi.mock("@/lib/server/application", () => ({
 const TOKEN = "YUQ1:29A5TSDMTBH1K774SJYDMGYY7X";
 const ROOM: RoomWorkspaceRecord = {
   id: "11111111-1111-4111-8111-111111111111",
+  qrCode: TOKEN,
   designation: "5 этаж склад",
   buildingName: "The Main Campus",
   floorNumber: 5,
@@ -41,6 +43,7 @@ const ROOM: RoomWorkspaceRecord = {
   primaryResponsibleName: null,
   accessMode: "closed",
 };
+const BOOKING = { status: "available", href: `https://qabyldau.yu.edu.kz/?room=tmc_${ROOM.id}` };
 const repositories: RoomWorkspaceRepositories = {
   rooms: {
     findRoomById: async () => ROOM,
@@ -50,13 +53,14 @@ const repositories: RoomWorkspaceRepositories = {
 };
 const read = <Result,>(work: (repos: RoomWorkspaceRepositories) => Promise<Result>) => work(repositories);
 const service = new RoomWorkspaceService({ read, transaction: read });
-const openPage = (token: string) => PublicRoomQrPage({ params: Promise.resolve({ token }) });
+const openPage = (token: string) => PublicRoomQrPage({ params: Promise.resolve({ token }), searchParams: Promise.resolve({}) });
 
 beforeEach(() => {
   state.sessionToken = "session";
   state.resolveUser.mockReset().mockResolvedValue({ userId: "admin", role: "admin", sessionVersion: 1 });
   state.findRoomByQr.mockReset().mockResolvedValue(ROOM);
   state.listRoomItems.mockReset().mockResolvedValue([]);
+  state.getRoomBooking.mockReset().mockResolvedValue(BOOKING);
 });
 
 describe("opening existing printed room QR links", () => {
@@ -66,7 +70,8 @@ describe("opening existing printed room QR links", () => {
     expect(page.props.room).toMatchObject({ access: "full", designation: ROOM.designation });
     expect(page.props.returnTo).toBe(`/rooms/qr/${encodeURIComponent(TOKEN)}`);
     expect(page.props.authenticated).toBe(true);
-    expect(page.props.booking).toEqual({ status: "hidden" });
+    expect(state.getRoomBooking).toHaveBeenCalledWith(ROOM.id, TOKEN);
+    expect(page.props.booking).toEqual(BOOKING);
   });
 
   it("also accepts an unescaped identifier", async () => {
@@ -88,7 +93,8 @@ describe("opening existing printed room QR links", () => {
     const page = await openPage(encodeURIComponent(TOKEN));
     expect(page.props.room).toEqual({ access: "authentication_required" });
     expect(page.props.authenticated).toBe(false);
-    expect(page.props.booking).toEqual({ status: "hidden" });
+    expect(state.getRoomBooking).toHaveBeenCalledWith(ROOM.id, TOKEN);
+    expect(page.props.booking).toEqual(BOOKING);
     expect(page.props.returnTo).toBe(`/rooms/qr/${encodeURIComponent(TOKEN)}`);
     expect(state.listRoomItems).not.toHaveBeenCalled();
   });
@@ -116,6 +122,7 @@ describe("opening existing printed room QR links", () => {
   it("returns not found for an unknown or revoked room QR", async () => {
     state.findRoomByQr.mockResolvedValue(null);
     await expect(openPage(encodeURIComponent(TOKEN))).rejects.toThrow("NEXT_HTTP_ERROR_FALLBACK;404");
+    expect(state.getRoomBooking).not.toHaveBeenCalled();
   });
 
   it("does not disguise database failures as a missing room", async () => {

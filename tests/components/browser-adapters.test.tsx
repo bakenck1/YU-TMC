@@ -38,7 +38,7 @@ it.each(["code_39", "qr_code"] as const)("decodes %s through the browser adapter
   expect(adapter.camera).toBe("environment");
   adapter.detected!({ getText: () => " INV-42 " });
   adapter.detected!({ getText: () => "ignored duplicate" });
-  expect(detected).toHaveBeenCalledExactlyOnceWith("INV-42");
+  expect(detected).toHaveBeenCalledExactlyOnceWith(format === "qr_code" ? " INV-42 " : "INV-42");
   scanner.stop();
   expect(adapter.stop).toHaveBeenCalledOnce();
 });

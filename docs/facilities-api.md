@@ -22,8 +22,9 @@ Authorization: Bearer <FACILITIES_API_KEY>
 
 - `GET /api/v1/facilities/auth/check` — проверка ключа;
 - `GET /api/v1/buildings` — активные объекты/корпуса;
-- `GET /api/v1/rooms` — активные кабинеты активных корпусов;
+- `GET /api/v1/rooms` — активные кабинеты активных корпусов (включая активный `qrCode` кабинета для привязки сканера записи);
 - `GET /api/v1/rooms?buildingId=<uuid>` — кабинеты выбранного корпуса.
+- `GET /api/v1/rooms?qr=<encoded-token>` — кабинет, которому принадлежит активный QR. Если совпадения нет, `rooms` пуст. В этом ответе `qrCode` содержит канонический токен совпавшего QR. Параметры `qr` и `buildingId` запрашиваются отдельно.
 
 Пример:
 

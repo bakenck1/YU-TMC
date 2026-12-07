@@ -38,6 +38,7 @@ const repository: FacilitiesRepository = {
       designation: "205",
       floorNumber: 2,
       floorLabel: null,
+      qrCode: "YUQ1:7K3M9W2T8R5D4H6N1P0QX9C2BZ",
       updatedAt: "2026-09-22T08:00:00.000Z",
     }];
   },
@@ -100,11 +101,11 @@ test("returns only the minimal building and room projections", async () => {
   assert.equal(roomsResponse.status, 200);
   const room = (await roomsResponse.json()).rooms[0];
   assert.deepEqual(Object.keys(room).sort(), [
-    "buildingId", "buildingName", "designation", "floorLabel", "floorNumber", "id", "updatedAt",
+    "buildingId", "buildingName", "designation", "floorLabel", "floorNumber", "id", "qrCode", "updatedAt",
   ]);
   assert.equal("primaryResponsible" in room, false);
   assert.equal("accessMode" in room, false);
-  assert.equal("qrCode" in room, false);
+  assert.equal(room.qrCode, "YUQ1:7K3M9W2T8R5D4H6N1P0QX9C2BZ");
 });
 
 test("rejects unknown parameters and invalid building identifiers", async () => {
@@ -120,6 +121,28 @@ test("rejects unknown parameters and invalid building identifiers", async () => 
     (await listFacilitiesRooms(request("/api/v1/rooms?unknown=1"), repository)).status,
     400,
   );
+});
+
+test("looks up only the requested canonical QR with a Facilities key", async () => {
+  const calls: (string | undefined)[][] = [];
+  const qrRepository: FacilitiesRepository = {
+    ...repository,
+    async listRooms(requestedBuildingId, qrKey) {
+      calls.push([requestedBuildingId, qrKey]);
+      return [];
+    },
+  };
+  const token = "YUQ1:7K3M9W2T8R5D4H6N1P0QX9C2BZ";
+  const lookup = `/api/v1/rooms?qr=${encodeURIComponent(token.toLowerCase())}`;
+  assert.equal((await listFacilitiesRooms(request(lookup, DOCKFLOW_KEY), qrRepository)).status, 401);
+  assert.equal((await listFacilitiesRooms(request(`${lookup}&buildingId=${buildingId}`), qrRepository)).status, 400);
+  assert.equal((await listFacilitiesRooms(request(`${lookup}&qr=${token}`), qrRepository)).status, 400);
+  assert.equal((await listFacilitiesRooms(request("/api/v1/rooms?qr=YUQ1:invalid"), qrRepository)).status, 400);
+
+  const result = await listFacilitiesRooms(request(lookup), qrRepository);
+  assert.equal(result.status, 200);
+  assert.deepEqual(await result.json(), { rooms: [] });
+  assert.deepEqual(calls, [[undefined, token]]);
 });
 
 test("fails closed when the facilities key is not configured", async () => {

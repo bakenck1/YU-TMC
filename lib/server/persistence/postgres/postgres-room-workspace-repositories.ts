@@ -27,6 +27,7 @@ interface RoomRow extends QueryResultRow {
   passport_file_name: string | null;
   passport_file_size: number | null;
   id: string;
+  qr_code: string | null;
   designation: string;
   building_name: string;
   floor_number: number;
@@ -60,10 +61,18 @@ export function createPostgresRoomWorkspaceRepositories(
 class PostgresRoomWorkspaceRepository implements RoomWorkspaceRepository {
   constructor(private readonly source: PostgresRepositorySource) {}
 
-  async findRoomById(id: string) {
+  async findRoomById(id: string, scannedQrKey?: string) {
     const result = await this.source.query<RoomRow>(
-      roomSelect("where r.id = $1 and r.status = 'active'"),
-      [id],
+      roomSelect(`left join lateral (
+           select q.canonical_key
+             from ${QR} q
+            where q.room_id = r.id and q.status = 'active'
+              and (q.canonical_key = $2 or q.role = 'primary')
+            order by (q.canonical_key = $2) desc nulls last
+            limit 1
+         ) qr on true
+         where r.id = $1 and r.status = 'active'`),
+      [id, scannedQrKey ?? null],
     );
     return result.rows[0] ? mapRoom(result.rows[0]) : null;
   }
@@ -71,9 +80,9 @@ class PostgresRoomWorkspaceRepository implements RoomWorkspaceRepository {
   async findRoomByQr(canonicalKey: string) {
     const result = await this.source.query<RoomRow>(
       roomSelect(
-        `join ${QR} q on q.room_id = r.id
-           and q.status = 'active'
-         where q.canonical_key = $1 and r.status = 'active'`,
+        `join ${QR} qr on qr.room_id = r.id
+           and qr.status = 'active'
+         where qr.canonical_key = $1 and r.status = 'active'`,
       ),
       [canonicalKey],
     );
@@ -165,7 +174,7 @@ class PostgresRoomWorkspaceRepository implements RoomWorkspaceRepository {
 }
 
 function roomSelect(joinAndWhere: string) {
-  return `select r.id, r.designation, b.name as building_name,
+  return `select r.id, qr.canonical_key as qr_code, r.designation, b.name as building_name,
                  passport.file_id as passport_file_id, passport.file_name as passport_file_name,
                  passport.file_size as passport_file_size,
                  r.floor_number, r.floor_label, r.primary_responsible_id,
@@ -182,6 +191,7 @@ function roomSelect(joinAndWhere: string) {
 function mapRoom(row: RoomRow): RoomWorkspaceRecord {
   return {
     id: row.id,
+    qrCode: row.qr_code,
     passport: row.passport_file_id ? { id: row.passport_file_id, name: row.passport_file_name!, size: row.passport_file_size!, url: `/api/room-passports/${row.id}/published?fileId=${row.passport_file_id}` } : null,
     designation: row.designation,
     buildingName: row.building_name,

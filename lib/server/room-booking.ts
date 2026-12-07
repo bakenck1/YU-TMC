@@ -1,58 +1,49 @@
 import "server-only";
 
 import type { RoomBookingDto } from "@/lib/contracts/room-booking";
-import type { PublicRoomDto, RoomWorkspaceDto } from "@/lib/contracts/room-workspace";
-import { isUuid } from "@/lib/domain/identifiers";
-import { isSecureSecretValue } from "@/lib/security/secret-configuration";
 
-const HIDDEN: RoomBookingDto = { status: "hidden" };
+const BOOKING_HOME = "https://qabyldau.yu.edu.kz/";
 
-// Runtime configuration: launching booking does not require rebuilding browser JS.
-export async function getRoomBooking(
-  room: RoomWorkspaceDto | PublicRoomDto,
-): Promise<RoomBookingDto> {
-  if (!("id" in room) || !isUuid(room.id)) return HIDDEN;
-  if (process.env.ROOM_BOOKING_ENABLED !== "true") return HIDDEN;
-
-  const origin = bookingOrigin(process.env.ROOM_BOOKING_ORIGIN);
-  const secret = process.env.ROOM_BOOKING_SHARED_SECRET?.trim();
-  if (!origin || !isSecureSecretValue(secret)) return HIDDEN;
-
-  try {
-    const endpoint = new URL("/api/inventory", origin);
-    endpoint.searchParams.set("roomId", room.id);
-    const response = await fetch(endpoint, {
-      headers: { Authorization: `Bearer ${secret}`, Accept: "application/json" },
+export async function getRoomBooking(roomId: string, qrCode?: string | null): Promise<RoomBookingDto> {
+  const roomAlias = `tmc_${roomId.toLowerCase()}`;
+  const bookingUrl = new URL(BOOKING_HOME);
+  const endpoint = new URL("/api/yu", bookingUrl);
+  endpoint.searchParams.set("view", "resolve");
+  const signal = AbortSignal.timeout(1500);
+  const resolve = (value: string) => {
+    endpoint.searchParams.set("value", value);
+    return fetch(endpoint.href, {
+      headers: { Accept: "application/json" },
       cache: "no-store",
       redirect: "error",
-      signal: AbortSignal.timeout(1500),
+      signal,
     });
-    if (!response.ok) return HIDDEN;
-    const data: unknown = await response.json();
-    if (!data || typeof data !== "object" || !("enabled" in data) || data.enabled !== true ||
-        !("bookingUrl" in data) || typeof data.bookingUrl !== "string") return HIDDEN;
+  };
 
-    const href = new URL(data.bookingUrl);
-    // Only the configured booking service and this exact imported room are allowed.
-    if (href.origin !== origin || href.username || href.password || href.hash ||
-        href.pathname !== "/" || href.searchParams.size !== 1 ||
-        href.searchParams.get("room") !== `tmc_${room.id}`) return HIDDEN;
-    return { status: "available", href: href.href };
-  } catch {
-    // Booking outages must never prevent an Inventory QR page from opening.
-    return HIDDEN;
-  }
-}
-
-function bookingOrigin(value: string | undefined): string | null {
   try {
-    if (!value?.trim()) return null;
-    const url = new URL(value.trim());
-    if (url.username || url.password || url.pathname !== "/" || url.search || url.hash) return null;
-    const localHttp = process.env.NODE_ENV !== "production" && url.protocol === "http:" &&
-      ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-    return url.protocol === "https:" || localHttp ? url.origin : null;
+    // Use the same public lookup as the Qabyldau scanner. It only resolves published appointments.
+    const printedQr = qrCode && `https://inventory.yu.edu.kz/rooms/qr/${encodeURIComponent(qrCode)}`;
+    let response = await resolve(printedQr || roomAlias);
+    let useResolvedId = Boolean(printedQr);
+    if (printedQr && (response.status === 404 || response.status === 429)) {
+      await response.body?.cancel();
+      response = await resolve(roomAlias);
+      useResolvedId = false;
+    }
+    if (!response.ok) {
+      await response.body?.cancel();
+    } else {
+      const data: unknown = await response.json();
+      if (data && typeof data === "object" && "id" in data &&
+          typeof data.id === "string" && /^[a-z0-9_-]{1,160}$/i.test(data.id) &&
+          "enabled" in data && (data.enabled === true || data.enabled === 1)) {
+        bookingUrl.searchParams.set("room", useResolvedId ? data.id : roomAlias);
+      }
+    }
   } catch {
-    return null;
+    // The public directory still lets visitors choose an office when lookup is down.
   }
+
+  if (!bookingUrl.searchParams.has("room")) bookingUrl.searchParams.set("view", "rooms");
+  return { status: "available", href: bookingUrl.href };
 }

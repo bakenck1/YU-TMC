@@ -49,11 +49,10 @@ export async function startBarcodeScanner({
     format,
     facingMode,
     onDetected(value) {
-      const normalized = value.trim();
-      if (!normalized || accepted || stopped) return;
+      if (!value.trim() || accepted || stopped) return;
       accepted = true;
       session.stop();
-      onDetected(normalized);
+      onDetected(format === "qr_code" ? value : value.trim());
     },
   });
   if (stopped) controls.stop();

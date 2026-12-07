@@ -1,109 +1,89 @@
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, mock, test } from "node:test";
+import { afterEach, mock, test } from "node:test";
+import { NextRequest } from "next/server";
 import { getRoomBooking } from "../lib/server/room-booking";
-import type { PublicRoomDto, RoomWorkspaceDto, VisibleRoomWorkspaceDto } from "../lib/contracts/room-workspace";
+import { proxy } from "../proxy";
 
-const room: VisibleRoomWorkspaceDto = {
-  access: "full", id: "11111111-1111-4111-8111-111111111111",
-  designation: "201", responsibleName: null, items: [],
-};
-const origin = "https://booking.example";
-const href = `${origin}/?room=tmc_${room.id}`;
-const keys = ["ROOM_BOOKING_ENABLED", "ROOM_BOOKING_ORIGIN", "ROOM_BOOKING_SHARED_SECRET", "NODE_ENV"] as const;
-const saved = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+const home = "https://qabyldau.yu.edu.kz/";
+const roomId = "abcdefab-1111-4111-8111-111111111111";
 
-beforeEach(() => {
-  Object.assign(process.env, {
-    ROOM_BOOKING_ENABLED: "true", ROOM_BOOKING_ORIGIN: origin,
-    ROOM_BOOKING_SHARED_SECRET: "test-booking-key-with-more-than-32-characters", NODE_ENV: "production",
-  });
-});
-afterEach(() => {
-  mock.restoreAll();
-  for (const key of keys) {
-    if (saved[key] === undefined) delete process.env[key];
-    else Object.assign(process.env, { [key]: saved[key] });
-  }
-});
+afterEach(() => mock.restoreAll());
 
-test("prelaunch never contacts the unlaunched booking service", async () => {
-  process.env.ROOM_BOOKING_ENABLED = "false";
-  const fetchMock = mock.method(globalThis, "fetch", async () => { throw new Error("unexpected request"); });
-  assert.deepEqual(await getRoomBooking(room), { status: "hidden" });
-  delete process.env.ROOM_BOOKING_ENABLED;
-  assert.deepEqual(await getRoomBooking(room), { status: "hidden" });
-  assert.equal(fetchMock.mock.callCount(), 0);
+test("looks up the published Qabyldau alias by the inventory room ID", async () => {
+  const resolveRoom: typeof fetch = async () => Response.json({ id: "published-office", enabled: 1 });
+  const fetchMock = mock.method(globalThis, "fetch", resolveRoom);
+  const alias = `tmc_${roomId}`;
+  assert.deepEqual(await getRoomBooking(roomId.toUpperCase()), { status: "available", href: `${home}?room=${alias}` });
+
+  const [request, options] = fetchMock.mock.calls[0].arguments;
+  const url = new URL(String(request));
+  assert.equal(url.origin, new URL(home).origin);
+  assert.equal(url.pathname, "/api/yu");
+  assert.equal(url.searchParams.get("view"), "resolve");
+  assert.equal(url.searchParams.get("value"), alias);
+  assert.equal(new Headers(options?.headers).has("authorization"), false);
+  assert.equal(options?.cache, "no-store");
+  assert.equal(options?.redirect, "error");
+  assert.ok(options?.signal instanceof AbortSignal);
 });
 
-test("anonymous, denied and invalid rooms never contact booking or expose a link", async () => {
-  const fetchMock = mock.method(globalThis, "fetch", async () => { throw new Error("unexpected request"); });
-  const rooms: Array<PublicRoomDto | RoomWorkspaceDto> = [{ access: "authentication_required" }, { access: "denied", items: [] }, { ...room, id: "invalid" }];
-  for (const value of rooms) {
-    assert.deepEqual(await getRoomBooking(value), { status: "hidden" });
-  }
-  assert.equal(fetchMock.mock.callCount(), 0);
-});
-
-test("enabled imported rooms use the authenticated adapter without caching or redirects", async () => {
-  let requestUrl = "";
-  let requestInit: RequestInit | undefined;
-  mock.method(globalThis, "fetch", async (url: Parameters<typeof fetch>[0], init?: RequestInit) => {
-    requestUrl = String(url); requestInit = init;
-    return Response.json({ enabled: true, bookingUrl: href });
-  });
-  assert.deepEqual(await getRoomBooking(room), { status: "available", href });
-  assert.equal(requestUrl, `${origin}/api/inventory?roomId=${room.id}`);
-  assert.equal(requestInit?.cache, "no-store");
-  assert.equal(requestInit?.redirect, "error");
-  assert.equal(new Headers(requestInit?.headers).get("authorization"), `Bearer ${process.env.ROOM_BOOKING_SHARED_SECRET}`);
-  assert.ok(requestInit?.signal instanceof AbortSignal);
-});
-
-test("unpublished rooms, upstream errors and malformed responses do not break Inventory", async () => {
-  const responses = [
-    () => Response.json({ enabled: false, bookingUrl: null }),
-    () => Response.json({ enabled: true, bookingUrl: href }, { status: 403 }),
-    () => Response.json({ error: "UNAVAILABLE" }, { status: 503 }),
+test("keeps the booking directory available when a room cannot be resolved", async () => {
+  for (const respond of [
+    () => Response.json({ error: "ROOM" }, { status: 404 }),
+    () => Response.json({ id: "unpublished-office", enabled: false }),
+    () => Response.json({ bookingUrl: "https://another.example/" }),
     () => new Response("not json"),
-    () => Response.json(null),
-    () => Response.json({ enabled: "true", bookingUrl: href }),
     () => { throw new DOMException("Timed out", "TimeoutError"); },
-  ];
-  for (const response of responses) {
-    const fetchMock = mock.method(globalThis, "fetch", async () => response());
-    assert.deepEqual(await getRoomBooking(room), { status: "hidden" });
-    fetchMock.mock.restore();
-  }
-});
-
-test("booking responses cannot redirect to a different origin, room or script", async () => {
-  for (const bookingUrl of [
-    "https://other.example/?room=tmc_" + room.id,
-    `${origin}/?room=tmc_another-room`, `${origin}/login`, `${href}&returnTo=https://other.example`,
-    `https://user:pass@booking.example/?room=tmc_${room.id}`, `${href}#fragment`,
-    "javascript:alert(1)", "/?room=tmc_" + room.id,
   ]) {
-    const fetchMock = mock.method(globalThis, "fetch", async () => Response.json({ enabled: true, bookingUrl }));
-    assert.deepEqual(await getRoomBooking(room), { status: "hidden" }, bookingUrl);
+    const fetchMock = mock.method(globalThis, "fetch", async () => respond());
+    assert.deepEqual(await getRoomBooking(roomId), { status: "available", href: `${home}?view=rooms` });
     fetchMock.mock.restore();
   }
 });
 
-test("invalid or incomplete deployment configuration never sends credentials", async () => {
-  const fetchMock = mock.method(globalThis, "fetch", async () => { throw new Error("unexpected request"); });
-  for (const value of ["", "not a url", "javascript:alert(1)", "http://booking.example", "http://localhost:3001", `${origin}/path`, `${origin}/?x=1`, `${origin}/#fragment`, "https://user:pass@booking.example"]) {
-    process.env.ROOM_BOOKING_ORIGIN = value;
-    assert.deepEqual(await getRoomBooking(room), { status: "hidden" });
-  }
-  process.env.ROOM_BOOKING_ORIGIN = origin;
-  process.env.ROOM_BOOKING_SHARED_SECRET = "replace-with-a-random-production-api-key";
-  assert.deepEqual(await getRoomBooking(room), { status: "hidden" });
-  assert.equal(fetchMock.mock.callCount(), 0);
+test("checks the trusted printed QR before the inventory ID", async () => {
+  const requests: { value: string | null; signal: AbortSignal | null | undefined }[] = [];
+  const qrCode = "legacy%3Avalue";
+  mock.method(globalThis, "fetch", async (request: string, options?: RequestInit) => {
+    requests.push({ value: new URL(request).searchParams.get("value"), signal: options?.signal });
+    return Response.json({ id: "older-office", enabled: true });
+  });
+  assert.deepEqual(await getRoomBooking(roomId, qrCode), { status: "available", href: `${home}?room=older-office` });
+  assert.deepEqual(requests.map(({ value }) => value), [
+    `https://inventory.yu.edu.kz/rooms/qr/${encodeURIComponent(qrCode)}`,
+  ]);
 });
 
-test("local HTTP booking testing is available only in development", async () => {
-  Object.assign(process.env, { NODE_ENV: "development", ROOM_BOOKING_ORIGIN: "http://127.0.0.1:3001" });
-  const localHref = `http://127.0.0.1:3001/?room=tmc_${room.id}`;
-  mock.method(globalThis, "fetch", async () => Response.json({ enabled: true, bookingUrl: localHref }));
-  assert.deepEqual(await getRoomBooking(room), { status: "available", href: localHref });
+test("falls back to the inventory ID when the QR lookup misses or is rate limited", async () => {
+  for (const status of [404, 429]) {
+    const requests: { value: string | null; signal: AbortSignal | null | undefined }[] = [];
+    const fetchMock = mock.method(globalThis, "fetch", async (request: string, options?: RequestInit) => {
+      requests.push({ value: new URL(request).searchParams.get("value"), signal: options?.signal });
+      return requests.length === 1
+        ? new Response(null, { status })
+        : Response.json({ id: `tmc_${roomId}`, enabled: true });
+    });
+    assert.deepEqual(await getRoomBooking(roomId, "unlinked"), { status: "available", href: `${home}?room=tmc_${roomId}` });
+    assert.deepEqual(requests.map(({ value }) => value), ["https://inventory.yu.edu.kz/rooms/qr/unlinked", `tmc_${roomId}`]);
+    assert.equal(requests[0].signal, requests[1].signal);
+    fetchMock.mock.restore();
+  }
+});
+
+test("does not retry by QR when Qabyldau is unavailable", async () => {
+  const fetchMock = mock.method(globalThis, "fetch", async () => new Response(null, { status: 503 }));
+  assert.deepEqual(await getRoomBooking(roomId, "legacy-office"), { status: "available", href: `${home}?view=rooms` });
+  assert.equal(fetchMock.mock.callCount(), 1);
+});
+
+test("the proxy admits printed QR links for visitors and keeps the internal cabinet route behind login", () => {
+  const origin = "https://inventory.yu.edu.kz";
+  const response = proxy(new NextRequest(`${origin}/rooms/qr/YUQ1%3A29A5TSDMTBH1K774SJYDMGYY7X`));
+  assert.equal(response.headers.get("x-middleware-next"), "1");
+  assert.ok(response.headers.has("Content-Security-Policy"));
+
+  const protectedPath = "/rooms/11111111-1111-4111-8111-111111111111";
+  const loginUrl = new URL(proxy(new NextRequest(origin + protectedPath)).headers.get("location")!);
+  assert.equal(loginUrl.pathname, "/login");
+  assert.equal(loginUrl.searchParams.get("returnTo"), protectedPath);
 });

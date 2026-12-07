@@ -59,7 +59,7 @@ export function proxy(request: NextRequest) {
   const policy = requestContentSecurityPolicy(nonce);
   const pathname = request.nextUrl.pathname;
   const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
-  const isPublicPage = PUBLIC_PAGES.has(pathname);
+  const isPublicPage = PUBLIC_PAGES.has(pathname) || /^\/rooms\/qr\/[^/]+\/?$/.test(pathname);
 
   if (!token && !isPublicPage) {
     const response = loginRedirect(request);

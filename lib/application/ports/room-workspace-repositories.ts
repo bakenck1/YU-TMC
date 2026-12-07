@@ -7,6 +7,7 @@ import type {
 export interface RoomWorkspaceRecord {
   passport?: import("@/lib/contracts/room-passports").PassportFileDto | null;
   id: string;
+  qrCode: string | null;
   designation: string;
   buildingName: string;
   floorNumber: number;
@@ -34,7 +35,7 @@ export interface RoomWorkspaceItemRecord {
 }
 
 export interface RoomWorkspaceRepository {
-  findRoomById(id: string): Promise<RoomWorkspaceRecord | null>;
+  findRoomById(id: string, scannedQrKey?: string): Promise<RoomWorkspaceRecord | null>;
   findRoomByQr(canonicalKey: string): Promise<RoomWorkspaceRecord | null>;
   listRoomItems(roomId: string): Promise<RoomWorkspaceItemRecord[]>;
 }

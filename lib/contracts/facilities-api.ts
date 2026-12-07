@@ -13,10 +13,11 @@ export interface FacilitiesRoom {
   designation: string;
   floorNumber: number;
   floorLabel: string | null;
+  qrCode: string | null;
   updatedAt: string;
 }
 
 export interface FacilitiesRepository {
   listBuildings(): Promise<FacilitiesBuilding[]>;
-  listRooms(buildingId?: string): Promise<FacilitiesRoom[]>;
+  listRooms(buildingId?: string, qrKey?: string): Promise<FacilitiesRoom[]>;
 }

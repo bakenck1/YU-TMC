@@ -1,5 +1,6 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { writeFile } from "node:fs/promises";
+import QRCode from "qrcode";
 import { decodeQrImage } from "../helpers/decode-qr";
 
 const password = requiredEnvironment("BROWSER_SMOKE_PASSWORD");
@@ -64,7 +65,17 @@ test.describe.serial("critical production journeys", () => {
 
   test("room QR links and the mobile scanner open the cabinet", async ({ page }) => {
     const qrPath = "/rooms/qr/YUQ1%3A00000000000000000000000000";
+    const booking = "https://qabyldau.yu.edu.kz/?room=browser-smoke-qr-office";
+    const bookingLink = page.getByRole("link", { name: "Записаться на приём" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    const legacyResponse = await page.goto("/rooms/qr/legacy%253Avalue");
+    expect(legacyResponse?.status()).toBe(200);
+    await expect(bookingLink).toHaveAttribute("href", "https://qabyldau.yu.edu.kz/?room=tmc_10000000-0000-4000-8000-000000000005");
     await page.goto(qrPath);
+    await expect(page).toHaveURL(new URL(qrPath, page.url()).href);
+    await expect(bookingLink).toHaveAttribute("href", booking);
+    await expect(page.getByText("Browser Smoke Laptop", { exact: true })).toHaveCount(0);
+    await page.getByRole("link", { name: "Войти", exact: true }).click();
     await expect(page).toHaveURL(/\/login\?returnTo=/);
     await page.getByLabel("Email", { exact: true }).fill(adminEmail);
     await page.getByLabel("Пароль", { exact: true }).fill(password);
@@ -72,21 +83,73 @@ test.describe.serial("critical production journeys", () => {
     await expect(page).toHaveURL(new URL(qrPath, page.url()).href);
     await expect(page.getByRole("heading", { name: "E2E-101", exact: true })).toBeVisible();
     await expect(page.getByText("Browser Smoke Laptop", { exact: true })).toBeVisible();
-    await page.setViewportSize({ width: 390, height: 844 });
     for (const path of [qrPath, qrPath.replace("%3A", ":")]) {
       const response = await page.goto(path);
       expect(response?.status()).toBe(200);
       await expect(page.getByRole("heading", { name: "E2E-101", exact: true })).toBeVisible();
+      await expect(bookingLink).toHaveAttribute("href", booking);
       await page.reload();
       await expect(page.getByText("Browser Smoke Laptop", { exact: true })).toBeVisible();
     }
     await page.goto("/scan");
+    const frame = await QRCode.toDataURL(`https://inventory.yu.edu.kz${qrPath}`, { width: 480, margin: 4 });
+    await page.evaluate((imageUrl) => {
+      navigator.mediaDevices.getUserMedia = async () => {
+        const image = new Image();
+        image.src = imageUrl;
+        await image.decode();
+        const canvas = document.createElement("canvas");
+        canvas.width = image.naturalWidth;
+        canvas.height = image.naturalHeight;
+        const drawing = canvas.getContext("2d")!;
+        const draw = () => drawing.drawImage(image, 0, 0);
+        draw();
+        const stream = canvas.captureStream(0);
+        const track = stream.getVideoTracks()[0] as CanvasCaptureMediaStreamTrack;
+        const timer = window.setInterval(() => { draw(); track.requestFrame(); }, 100);
+        const stop = track.stop.bind(track);
+        track.stop = () => { window.clearInterval(timer); stop(); };
+        return stream;
+      };
+    }, frame);
     await page.getByRole("button", { name: "Сканировать QR кабинета", exact: true }).click();
     const scanner = page.getByRole("dialog");
-    await scanner.getByRole("textbox").fill(new URL(qrPath, page.url()).href);
-    await scanner.getByRole("button", { name: "Проверить", exact: true }).click();
-    await expect(page).toHaveURL(/\/rooms\/10000000-0000-4000-8000-000000000005\?returnTo=%2Fscan$/);
+    await scanner.getByRole("button", { name: "Открыть камеру", exact: true }).click();
+    await expect(page).toHaveURL(/\/rooms\/10000000-0000-4000-8000-000000000005\?/);
+    expect(new URL(page.url()).searchParams.get("returnTo")).toBe("/scan");
     await expect(page.getByRole("heading", { name: "E2E-101", exact: true })).toBeVisible();
+    await expect(bookingLink).toHaveAttribute("href", booking);
+
+    await page.goto("/rooms/10000000-0000-4000-8000-000000000005?qr=YUQ1%3A00000000000000000000000001");
+    await expect(bookingLink).toHaveAttribute("href", booking);
+  });
+
+  test("employees can book a published closed cabinet without seeing its inventory", async ({ page }) => {
+    const closedQr = "/rooms/qr/YUQ1%3A00000000000000000000000001";
+    await page.setViewportSize({ width: 360, height: 640 });
+    await login(page, ownerEmail);
+    await page.goto("/scan");
+    await page.getByRole("button", { name: "Сканировать QR кабинета", exact: true }).click();
+    const scanner = page.getByRole("dialog");
+    await scanner.getByRole("textbox").fill(new URL(closedQr, page.url()).href);
+    await scanner.getByRole("button", { name: "Проверить", exact: true }).click();
+    await scanner.getByRole("link", { name: "Онлайн-запись" }).click();
+    await expect(page).toHaveURL(new RegExp(`${closedQr}(\\?.*)?$`));
+    await expect(page.getByRole("link", { name: "Записаться на приём" })).toHaveAttribute("href", "https://qabyldau.yu.edu.kz/?room=tmc_10000000-0000-4000-8000-000000000010");
+    await expect(page.getByText("Hidden cabinet evidence", { exact: true })).toHaveCount(0);
+  });
+
+  test("Facilities resolves the exact active legacy QR for Qabyldau", async ({ request }) => {
+    const endpoint = "/api/v1/rooms?qr=legacy%253Avalue";
+    const headers = { Authorization: "Bearer browser-smoke-facilities-key-for-isolated-tests" };
+    expect((await request.get(endpoint)).status()).toBe(401);
+    const match = await request.get(endpoint, { headers });
+    expect(match.status()).toBe(200);
+    const { rooms } = await match.json();
+    expect(rooms).toHaveLength(1);
+    expect(rooms[0]).toMatchObject({ id: "10000000-0000-4000-8000-000000000005", qrCode: "legacy%3Avalue" });
+    const missing = await request.get("/api/v1/rooms?qr=unissued-room-qr", { headers });
+    expect(await missing.json()).toEqual({ rooms: [] });
   });
 
   test("admin applies and removes the project flag from the inventory actions menu", async ({ page }, testInfo) => {

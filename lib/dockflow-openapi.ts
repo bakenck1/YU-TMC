@@ -92,6 +92,7 @@ const roomExample = {
   designation: "205",
   floorNumber: 2,
   floorLabel: null,
+  qrCode: "YUQ1:7K3M9W2T8R5D4H6N1P0QX9C2BZ",
   updatedAt: "2026-09-22T08:00:00.000Z",
 };
 
@@ -283,9 +284,12 @@ export const dockflowOpenApiDocument = {
       get: {
         tags: ["Facilities"],
         summary: "Получить активные кабинеты",
-        description: "Необязательный buildingId фильтрует кабинеты по одному корпусу.",
+        description: "Отфильтруйте кабинеты по корпусу или найдите кабинет по активному QR. При поиске по QR поле qrCode содержит совпавший канонический токен.",
         security: facilitiesBearerSecurity,
-        parameters: [{ name: "buildingId", in: "query", required: false, schema: { type: "string", format: "uuid" } }],
+        parameters: [
+          { name: "buildingId", in: "query", required: false, schema: { type: "string", format: "uuid" } },
+          { name: "qr", in: "query", required: false, description: "QR кабинета. Используется отдельно от buildingId.", schema: { type: "string" } },
+        ],
         responses: {
           "200": {
             description: "Активные кабинеты активных корпусов",
@@ -294,7 +298,7 @@ export const dockflowOpenApiDocument = {
               example: { rooms: [roomExample] },
             } },
           },
-          "400": { description: "Некорректный buildingId или неизвестный параметр", content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } },
+          "400": { description: "Некорректные параметры поиска", content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } },
           "401": errorResponses["401"],
           "503": errorResponses["503"],
         },
@@ -589,7 +593,7 @@ export const dockflowOpenApiDocument = {
       FacilitiesRoom: {
         type: "object",
         additionalProperties: false,
-        required: ["id", "buildingId", "buildingName", "designation", "floorNumber", "floorLabel", "updatedAt"],
+        required: ["id", "buildingId", "buildingName", "designation", "floorNumber", "floorLabel", "qrCode", "updatedAt"],
         properties: {
           id: { type: "string", format: "uuid" },
           buildingId: { type: "string", format: "uuid" },
@@ -597,6 +601,7 @@ export const dockflowOpenApiDocument = {
           designation: { type: "string" },
           floorNumber: { type: "integer" },
           floorLabel: { type: ["string", "null"] },
+          qrCode: { type: ["string", "null"] },
           updatedAt: { type: "string", format: "date-time" },
         },
       },

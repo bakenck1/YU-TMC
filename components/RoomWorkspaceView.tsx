@@ -29,7 +29,8 @@ export default function RoomWorkspaceView({
   const { t } = useAppSettings();
   if (!("items" in room)) {
     return (
-      <main className="mx-auto flex min-h-screen max-w-xl items-center px-5 py-10">
+      <main className="mx-auto max-w-xl space-y-5 px-5 py-10">
+        <RoomBookingCard booking={booking} />
         <section className="w-full rounded-3xl border border-black/5 bg-white p-6 text-center shadow-sm">
           <DoorOpen className="mx-auto h-12 w-12 text-emerald-600" />
           <p className="mt-4 text-sm font-semibold uppercase tracking-wide text-emerald-700">{t("room.title")}</p>
@@ -48,6 +49,7 @@ export default function RoomWorkspaceView({
             {t(backTo === "/scan" ? "scanner.backToScan" : "common.previous")}
           </Link>
         ) : null}
+        <RoomBookingCard booking={booking} />
         <section className="w-full rounded-3xl border border-amber-200 bg-amber-50 p-7 text-center shadow-sm">
           <DoorOpen className="mx-auto h-12 w-12 text-amber-700" />
           <h1 className="mt-4 text-xl font-bold text-amber-950">{t("room.accessClosed")}</h1>
