@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronDown } from "lucide-react";
-import { useEffect, useId, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { useAppSettings } from "@/components/AppSettingsProvider";
 import type { RoomDto } from "@/lib/contracts/inventory-locations";
@@ -24,20 +24,26 @@ export default function InventoryRoomPicker({
 }) {
   const { t } = useAppSettings();
   const id = useId();
+  const picker = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
+  const expanded = open && !disabled;
   const selectedRoom = rooms.find((room) => room.id === value);
   const normalizedQuery = normalizeInventoryRoomSearch(query);
   const matches = rooms.filter((room) =>
     normalizeInventoryRoomSearch(room.designation).includes(normalizedQuery),
   );
-  const activeRoom = open && !disabled ? matches[activeIndex] : undefined;
+  const activeRoom = expanded ? matches[activeIndex] : undefined;
   const activeOptionId = activeRoom ? `${id}-${activeRoom.id}` : undefined;
   const labelId = `${id}-label`;
   const listboxId = `${id}-rooms`;
   const roomLabel = (room: RoomOption) =>
     `${room.designation} · ${t("inventory.floorShort")} ${room.floorNumber}`;
+
+  useLayoutEffect(() => {
+    if (expanded) picker.current?.scrollIntoView?.({ block: "nearest" });
+  }, [expanded]);
 
   useEffect(() => {
     if (activeOptionId) document.getElementById(activeOptionId)?.scrollIntoView?.({ block: "nearest" });
@@ -71,9 +77,8 @@ export default function InventoryRoomPicker({
     }
   }
 
-  const expanded = open && !disabled;
   return (
-    <div className="relative text-sm">
+    <div ref={picker} className="relative text-sm">
       <label id={labelId} htmlFor={id} className="block text-zinc-600">{label}</label>
       <div className="relative mt-1">
         <input
@@ -104,7 +109,7 @@ export default function InventoryRoomPicker({
       </div>
       {expanded ? (
         <div className="mt-1 rounded-xl border border-black/10 bg-white shadow-sm">
-          <div id={listboxId} role="listbox" aria-labelledby={labelId} className="max-h-48 overflow-y-auto overscroll-contain p-1">
+          <div id={listboxId} role="listbox" aria-labelledby={labelId} className="max-h-[min(30rem,65dvh)] overflow-y-auto p-1">
             {matches.map((room, index) => (
               <button
                 key={room.id}
@@ -115,7 +120,7 @@ export default function InventoryRoomPicker({
                 tabIndex={-1}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => select(room)}
-                className={`block min-h-10 w-full rounded-lg px-3 py-2 text-left hover:bg-emerald-50 ${index === activeIndex ? "bg-emerald-50" : ""}`}
+                className={`block min-h-10 w-full rounded-lg px-3 py-2 text-left hover:bg-emerald-50 [@media(pointer:fine)]:min-h-6 [@media(pointer:fine)]:py-0.5 ${index === activeIndex ? "bg-emerald-50" : ""}`}
               >
                 {roomLabel(room)}
               </button>
