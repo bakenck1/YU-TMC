@@ -8,6 +8,7 @@ import { Camera, CheckCircle2, Plus, ScanLine, Trash2, X } from "lucide-react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import type { BuildingDto, RoomDto } from "@/lib/contracts/inventory-locations";
+import InventoryRoomPicker from "@/components/InventoryRoomPicker";
 import { useAppSettings } from "@/components/AppSettingsProvider";
 import InventoryItemCodeScanner from "@/components/InventoryItemCodeScanner";
 import InventoryItemCameraCapture from "@/components/InventoryItemCameraCapture";
@@ -25,7 +26,6 @@ import { sortInventoryRoomsForSelection } from "@/lib/inventory-room-floors";
 export default function InventoryItemCreateForm({
   rooms,
   buildings = [],
-  initialRoomId,
   openInitially = false,
   hideTrigger = false,
   restricted = false,
@@ -36,7 +36,6 @@ export default function InventoryItemCreateForm({
 }: {
   rooms: RoomDto[];
   buildings?: BuildingDto[];
-  initialRoomId?: string;
   openInitially?: boolean;
   hideTrigger?: boolean;
   /** When true (warehouse role) — only name, description, room and photo are shown. */
@@ -58,12 +57,11 @@ export default function InventoryItemCreateForm({
   const [quantity, setQuantity] = useState("1");
   const [unitPrice, setUnitPrice] = useState("");
   const orderedRooms = useMemo(
-    () => sortInventoryRoomsForSelection(rooms),
+    () => sortInventoryRoomsForSelection(rooms.filter((room) => room.status === "active")),
     [rooms],
   );
-  const initialRoom = orderedRooms.find((room) => room.id === initialRoomId) ?? orderedRooms[0];
-  const [buildingId, setBuildingId] = useState(initialRoom?.buildingId ?? "");
-  const [roomId, setRoomId] = useState(initialRoom?.id ?? "");
+  const [buildingId, setBuildingId] = useState(orderedRooms[0]?.buildingId ?? "");
+  const [roomId, setRoomId] = useState("");
   const [responsible, setResponsible] = useState<TmcOperationUserDto | null>(null);
   const [isProject, setIsProject] = useState(false);
   const [barcode, setBarcode] = useState("");
@@ -78,10 +76,11 @@ export default function InventoryItemCreateForm({
     () => orderedRooms.filter((room) => room.buildingId === buildingId),
     [buildingId, orderedRooms],
   );
-  const showBuildingSelector = buildings.length > 0 && !initialRoomId;
+  const showBuildingSelector = buildings.length > 0;
   const visibleRooms = showBuildingSelector ? buildingRooms : orderedRooms;
+  const selectedRoomId = visibleRooms.some((room) => room.id === roomId) ? roomId : "";
 
-  if (rooms.length === 0) {
+  if (orderedRooms.length === 0) {
     if (hideTrigger) return null;
     return (
       <div className="flex max-w-64 flex-col items-end gap-1.5">
@@ -101,6 +100,7 @@ export default function InventoryItemCreateForm({
   }
 
   async function submit() {
+    if (!selectedRoomId) return;
     setSaving(true);
     setError("");
     try {
@@ -123,7 +123,7 @@ export default function InventoryItemCreateForm({
               : (oneCCode.trim() || null) } : {}),
           quantity: restricted ? 1 : Number(quantity),
           unitPrice: restricted ? 0 : (unitPrice === "" ? 0 : Number(unitPrice)),
-          roomId,
+          roomId: selectedRoomId,
           ...(inventorySection !== "it" && !restricted ? { isProject } : {}),
           ...(inventorySection !== "it" ? {
             responsibleUserId: restricted ? null : responsible?.id ?? null,
@@ -185,7 +185,7 @@ export default function InventoryItemCreateForm({
   return (
     <>
       {!hideTrigger ? (
-      <button type="button" onClick={() => setOpen(true)} className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-emerald-600 bg-emerald-600 px-4 text-sm font-semibold text-white shadow-sm transition-all hover:border-emerald-700 hover:bg-emerald-700 hover:shadow focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-200 sm:w-auto">
+      <button type="button" onClick={() => { setRoomId(""); setOpen(true); }} className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-emerald-600 bg-emerald-600 px-4 text-sm font-semibold text-white shadow-sm transition-all hover:border-emerald-700 hover:bg-emerald-700 hover:shadow focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-200 sm:w-auto">
         <Plus className="h-4 w-4" /> {t("createItem.add")}
       </button>
       ) : null}
@@ -223,7 +223,7 @@ export default function InventoryItemCreateForm({
                     onChange={(event) => {
                       const nextBuildingId = event.target.value;
                       setBuildingId(nextBuildingId);
-                      setRoomId(orderedRooms.find((room) => room.buildingId === nextBuildingId)?.id ?? "");
+                      setRoomId("");
                     }}
                     className="mt-1 w-full rounded-xl border border-black/10 bg-white px-3 py-2.5 outline-none focus:border-emerald-500"
                   >
@@ -231,7 +231,13 @@ export default function InventoryItemCreateForm({
                   </select>
                 </label>
               ) : null}
-              <label className="block text-sm"><span className="text-zinc-500">{t("itemDetails.room")} <span className="text-red-600">({t("createItem.required")})</span></span><select required value={roomId} onChange={(event) => setRoomId(event.target.value)} className="mt-1 w-full rounded-xl border border-black/10 bg-white px-3 py-2.5 outline-none focus:border-emerald-500">{visibleRooms.map((room) => <option key={room.id} value={room.id}>{room.designation} · {t("inventory.floorShort")} {room.floorNumber}</option>)}</select></label>
+              <InventoryRoomPicker
+                key={buildingId}
+                rooms={visibleRooms}
+                value={selectedRoomId}
+                onChange={setRoomId}
+                label={<>{t("itemDetails.room")} <span className="text-red-600">({t("createItem.required")})</span></>}
+              />
               {!restricted && inventorySection !== "it" ? (
                 <TmcUserPicker
                   value={responsible}
@@ -280,7 +286,7 @@ export default function InventoryItemCreateForm({
             </div>
             <div className="mt-6 flex justify-end gap-2">
               <button type="button" onClick={() => { setOpen(false); onDismiss?.(); }} className="rounded-lg border border-black/10 px-4 py-2 text-sm text-zinc-600">{t("common.cancel")}</button>
-              <button type="button" onClick={() => void submit()} disabled={saving || !name.trim() || !category || !roomId || photos.length < 1} className="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{saving ? t("createItem.creating") : t("createItem.create")}</button>
+              <button type="button" onClick={() => void submit()} disabled={saving || !name.trim() || !category || !selectedRoomId || photos.length < 1} className="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{saving ? t("createItem.creating") : t("createItem.create")}</button>
             </div>
 
             {codeScannerOpen ? (

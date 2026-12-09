@@ -24,6 +24,8 @@ describe("adversarial inventory policy UI", () => {
       fireEvent.change(screen.getByLabelText(/items.status/), { target: { value: status } });
       fireEvent.change(screen.getByLabelText(/createItem.barcode/), { target: { value: number } });
       fireEvent.click(screen.getByText("mock photo"));
+      fireEvent.focus(screen.getByLabelText(/itemDetails\.room/));
+      fireEvent.click(screen.getByRole("option", { name: /^101 ·/ }));
       fireEvent.click(screen.getByRole("button", { name: "createItem.create" }));
       await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
       const payload = JSON.parse(fetch.mock.calls[0][1].body);

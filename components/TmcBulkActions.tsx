@@ -4,6 +4,7 @@ import { sortInventoryRoomsForSelection } from "@/lib/inventory-room-floors";
 import { ArrowRightLeft, ChevronDown, MapPin, Tags, FolderCheck, Hash, Trash2, X } from "lucide-react";
 import { useId, useMemo, useRef, useState } from "react";
 
+import InventoryRoomPicker from "@/components/InventoryRoomPicker";
 import { useAppSettings } from "@/components/AppSettingsProvider";
 import TmcUserPicker from "@/components/TmcUserPicker";
 import TmcOperationResults from "@/components/TmcOperationResults";
@@ -73,6 +74,7 @@ export default function TmcBulkActions({
     () => sortInventoryRoomsForSelection(rooms.filter((room) => room.status === "active" && room.buildingId === buildingId)),
     [buildingId, rooms],
   );
+  const selectedRoomId = activeRooms.some((room) => room.id === roomId) ? roomId : "";
   const transferSelectionValid = operationItems.every((item) =>
     !item.localGroupId || (
       Boolean(item.sourceItemId) &&
@@ -186,7 +188,7 @@ export default function TmcBulkActions({
   }
 
   async function submitLocation() {
-    if (!roomId || !selectionValid) return;
+    if (!selectedRoomId || !selectionValid) return;
     setBusy(true);
     setError(null);
     try {
@@ -194,7 +196,7 @@ export default function TmcBulkActions({
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          roomId,
+          roomId: selectedRoomId,
           items: operationItems.map((item) => ({ itemId: item.id, itemVersion: item.version ?? 0 })),
           comment: comment.trim() || null,
           ...(itemSection === "it" ? { itemSection } : {}),
@@ -454,12 +456,14 @@ export default function TmcBulkActions({
                         {buildings.filter((building) => building.status === "active").map((building) => <option key={building.id} value={building.id}>{building.name}</option>)}
                       </select>
                     </label>
-                    <label className="text-sm text-zinc-600">{t("tmc.bulk.room")}
-                      <select aria-label={t("tmc.bulk.room")} value={roomId} disabled={!buildingId} onChange={(event) => setRoomId(event.target.value)} className="mt-1 w-full rounded-xl border border-black/10 px-3 py-2.5 disabled:bg-zinc-100">
-                        <option value="">{t("tmc.bulk.chooseRoom")}</option>
-                        {activeRooms.map((room) => <option key={room.id} value={room.id}>{room.designation}</option>)}
-                      </select>
-                    </label>
+                    <InventoryRoomPicker
+                      key={buildingId}
+                      rooms={activeRooms}
+                      value={selectedRoomId}
+                      onChange={setRoomId}
+                      label={t("tmc.bulk.room")}
+                      disabled={!buildingId}
+                    />
                   </div>
                 )}
                 {mode !== "project" && mode !== "oneCCode" ? <label className="block text-sm text-zinc-600">{t("tmc.operation.comment")}
@@ -471,7 +475,7 @@ export default function TmcBulkActions({
             {error ? <p role="alert" className="mt-4 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p> : null}
             <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
               <button type="button" onClick={close} disabled={busy} className="min-h-11 rounded-xl border border-black/10 px-5 text-sm font-semibold text-zinc-600">{outcomes ? t("common.close") : t("common.cancel")}</button>
-              {!outcomes ? <button type="button" disabled={busy || (mode === "transfer" ? !recipient || !transferSelectionValid : mode === "location" ? !roomId : mode === "oneCCode" ? !oneCCode.trim() || oneCCode.trim().length > 64 : false) || !selectionValid} onClick={mode === "transfer" ? submitTransfer : mode === "location" ? submitLocation : mode === "category" ? submitCategory : mode === "project" ? submitProject : mode === "oneCCode" ? submitOneCCode : submitDelete} className={`min-h-11 rounded-xl px-5 text-sm font-semibold text-white disabled:opacity-50 ${mode === "delete" ? "bg-red-600 hover:bg-red-700" : "bg-emerald-500"}`}>{busy ? t("tmc.operation.submitting") : t(mode === "delete" ? "items.delete" : (mode === "category" || mode === "project" || mode === "oneCCode") ? "common.save" : mode === "transfer" ? actorRole === "admin" ? "tmc.bulk.submitAssignment" : "tmc.bulk.submitTransfer" : "tmc.bulk.submitLocation")}</button> : null}
+              {!outcomes ? <button type="button" disabled={busy || (mode === "transfer" ? !recipient || !transferSelectionValid : mode === "location" ? !selectedRoomId : mode === "oneCCode" ? !oneCCode.trim() || oneCCode.trim().length > 64 : false) || !selectionValid} onClick={mode === "transfer" ? submitTransfer : mode === "location" ? submitLocation : mode === "category" ? submitCategory : mode === "project" ? submitProject : mode === "oneCCode" ? submitOneCCode : submitDelete} className={`min-h-11 rounded-xl px-5 text-sm font-semibold text-white disabled:opacity-50 ${mode === "delete" ? "bg-red-600 hover:bg-red-700" : "bg-emerald-500"}`}>{busy ? t("tmc.operation.submitting") : t(mode === "delete" ? "items.delete" : (mode === "category" || mode === "project" || mode === "oneCCode") ? "common.save" : mode === "transfer" ? actorRole === "admin" ? "tmc.bulk.submitAssignment" : "tmc.bulk.submitTransfer" : "tmc.bulk.submitLocation")}</button> : null}
             </div>
           </section>
         </div>

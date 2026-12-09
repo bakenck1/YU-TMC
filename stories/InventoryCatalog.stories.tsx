@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import { useState } from "react";
 
 import AccessDeniedMessage from "@/components/AccessDeniedMessage";
 import DecommissionedItemsView from "@/components/DecommissionedItemsView";
@@ -28,6 +29,7 @@ import InventoryItemServiceForm from "@/components/InventoryItemServiceForm";
 import InventoryOverviewRow from "@/components/InventoryOverviewRow";
 import InventoryQrPrintView from "@/components/InventoryQrPrintView";
 import InventoryRoomFormModal from "@/components/InventoryRoomFormModal";
+import InventoryRoomPicker from "@/components/InventoryRoomPicker";
 import InventoryRoomQrScanner from "@/components/InventoryRoomQrScanner";
 import InventorySummaryAccordions from "@/components/InventorySummaryAccordions";
 import InventoryThumbnail from "@/components/InventoryThumbnail";
@@ -56,6 +58,21 @@ import type { QrResolutionDto } from "@/lib/contracts/qr-resolution";
 import { STORY_BUILDING, STORY_INSPECTION, STORY_ITEM_DTO, STORY_ROOM, STORY_TRANSFER } from "./inventory-fixtures";
 
 const item = items[0];
+const roomPickerOptions = [
+  { ...STORY_ROOM, id: "room-b001", designation: "B001", floorNumber: 0 },
+  { ...STORY_ROOM, id: "room-b002", designation: "B002", floorNumber: 0 },
+  STORY_ROOM,
+];
+
+function RoomPickerExample() {
+  const [roomId, setRoomId] = useState("");
+  return (
+    <div className="mx-auto max-w-sm p-6">
+      <InventoryRoomPicker rooms={roomPickerOptions} value={roomId} onChange={setRoomId} label="Кабинет" />
+    </div>
+  );
+}
+
 const roomItems = [{ id: STORY_ITEM_DTO.id, name: STORY_ITEM_DTO.name, inventoryNumber: STORY_ITEM_DTO.inventoryNumber }];
 const localBarcodeGroup = {
   id: "30000000-0000-4000-8000-000000000001",
@@ -147,7 +164,8 @@ export const InventoryItemCameraCaptureStory: Story = { name: "InventoryItemCame
 export const InventoryItemCodeScannerStory: Story = { name: "InventoryItemCodeScanner", render: () => <InventoryItemCodeScanner onClose={() => undefined} onCodeSelected={() => undefined} /> };
 export const InventoryItemCommentsStory: Story = { name: "InventoryItemComments", render: () => <InventoryItemComments itemId={STORY_ITEM_DTO.id} initialComments={[]} canComment /> };
 export const InventoryItemCompositionStory: Story = { name: "InventoryItemComposition", render: () => <InventoryItemComposition itemId={STORY_ITEM_DTO.id} initialComponents={[]} canManage /> };
-export const InventoryItemCreateFormStory: Story = { name: "InventoryItemCreateForm", render: () => <InventoryItemCreateForm canViewOneCCode rooms={[STORY_ROOM]} buildings={[STORY_BUILDING]} initialRoomId={STORY_ROOM.id} openInitially hideTrigger /> };
+export const InventoryItemCreateFormStory: Story = { name: "InventoryItemCreateForm", render: () => <InventoryItemCreateForm canViewOneCCode rooms={[STORY_ROOM]} buildings={[STORY_BUILDING]} openInitially hideTrigger /> };
+export const InventoryRoomPickerStory: Story = { name: "InventoryRoomPicker", render: () => <RoomPickerExample /> };
 export const InventoryItemDetailsStory: Story = { name: "InventoryItemDetails", render: () => <InventoryItemDetails initialItem={STORY_ITEM_DTO} canEditContent canSendToService requiresServicePhoto={false} canManageCode operations={[]} initialComments={[]} canComment canManageProtected rooms={[{ ...STORY_ROOM, buildingName: STORY_BUILDING.name }]} initialComponents={[]} canManageComponents actorId="10000000-0000-4000-8000-000000000001" actorRole="admin" /> };
 export const InventoryItemQrDialogsStory: Story = { name: "InventoryItemQrDialogs", render: () => <InventoryItemQrDialogs kind="generate" codeKind="barcode" onCodeKindChange={() => undefined} onClose={() => undefined} onPrint={() => undefined} /> };
 export const InventoryItemServiceDialogStory: Story = { name: "InventoryItemServiceDialog", render: () => <InventoryItemServiceDialog open saving={false} onClose={() => undefined} onSubmit={() => undefined} onAddPhoto={() => undefined} photoAttached photoRequired /> };

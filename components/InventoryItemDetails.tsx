@@ -36,6 +36,7 @@ import type {
   InventoryItemOperationDto,
 } from "@/lib/contracts/inventory-items";
 import type { RoomDto } from "@/lib/contracts/inventory-locations";
+import InventoryRoomPicker from "@/components/InventoryRoomPicker";
 import { useAppSettings } from "@/components/AppSettingsProvider";
 import InventoryItemQrDialogs from "@/components/InventoryItemQrDialogs";
 import InventoryItemArchiveDialog from "@/components/InventoryItemArchiveDialog";
@@ -185,17 +186,25 @@ export default function InventoryItemDetails({
   const photoDialogRef = useRef<HTMLDivElement>(null);
   const photoTriggerRef = useRef<HTMLButtonElement>(null);
   const photoCloseButtonRef = useRef<HTMLButtonElement>(null);
-  const protectedBuildings = Array.from(
-    new Map(
-      rooms.map((room) => [
-        room.buildingId,
-        { id: room.buildingId, name: room.buildingName },
-      ]),
-    ).values(),
+  const activeRooms = rooms.filter((room) => room.status === "active");
+  const protectedBuildings = new Map([
+    [item.room.buildingId, item.room.buildingName],
+    ...activeRooms.map((room) => [room.buildingId, room.buildingName] as const),
+  ]);
+  const protectedRoomOptions = activeRooms.filter((room) => room.buildingId === protectedBuildingId);
+  const protectedBuildingRooms = sortInventoryRoomsForSelection(
+    item.room.buildingId === protectedBuildingId && !protectedRoomOptions.some((room) => room.id === item.room.id)
+      ? [...protectedRoomOptions, item.room]
+      : protectedRoomOptions,
   );
-  const protectedBuildingRooms = sortInventoryRoomsForSelection(rooms.filter(
-    (room) => room.buildingId === protectedBuildingId,
-  ));
+  const restoringDecommissioned =
+    (item.status === "decommissioned" || item.status === "decommissioned_in_use") && status === "active";
+  const validProtectedRoom = protectedBuildingRooms.some((room) => room.id === protectedRoomId);
+  const canSaveProtectedFields = !saving && (restoringDecommissioned
+    ? Boolean(restoreReason.trim())
+    : validProtectedRoom &&
+      ((item.category ?? item.itemType) === "components" || Boolean(inventoryNumber.trim())) &&
+      (!replaceQr || Boolean(qrReplaceReason.trim())));
   const itemPhotoUrls = item.photoUrls?.length
     ? item.photoUrls
     : item.photoUrl ? [item.photoUrl] : [];
@@ -374,6 +383,7 @@ export default function InventoryItemDetails({
   }
 
   async function saveProtectedFields() {
+    if (!canSaveProtectedFields) return;
     setSaving(true);
     setError("");
     setSaved(false);
@@ -404,10 +414,7 @@ export default function InventoryItemDetails({
         router.refresh();
         return;
       }
-      if (
-        (item.status === "decommissioned" || item.status === "decommissioned_in_use") &&
-        status === "active"
-      ) {
+      if (restoringDecommissioned) {
         const response = await fetch(`/api/inventory/items/${item.id}`, {
           method: "PATCH",
           headers: { "content-type": "application/json" },
@@ -782,26 +789,24 @@ export default function InventoryItemDetails({
             </button>
           </div>
           <div className="mt-5 grid gap-4 sm:grid-cols-2">
-            <label className="block text-sm">
+            {!restoringDecommissioned ? <label className="block text-sm">
               <span className="text-zinc-600">{t("analytics.buildingFilter")}</span>
               <select
                 value={protectedBuildingId}
                 onChange={(event) => {
                   const buildingId = event.target.value;
                   setProtectedBuildingId(buildingId);
-                  setProtectedRoomId(
-                    rooms.find((room) => room.buildingId === buildingId)?.id ?? "",
-                  );
+                  setProtectedRoomId("");
                 }}
                 className="mt-1 w-full rounded-xl border border-black/10 bg-white px-3 py-2.5"
               >
-                {protectedBuildings.map((building) => (
-                  <option key={building.id} value={building.id}>
-                    {translateCampusBuilding(language, building.name)}
+                {Array.from(protectedBuildings, ([id, name]) => (
+                  <option key={id} value={id}>
+                    {translateCampusBuilding(language, name)}
                   </option>
                 ))}
               </select>
-            </label>
+            </label> : null}
             <label className="block text-sm">
               <span className="text-zinc-600">{t("item.condition")}</span>
               <select value={condition} onChange={(event) => setCondition(event.target.value as NonNullable<InventoryItemDto["condition"]>)} className="mt-1 min-h-11 w-full rounded-xl border border-black/10 bg-white px-3 text-base">
@@ -818,20 +823,13 @@ export default function InventoryItemDetails({
                 <option value="not_applicable">{t("connection.not_applicable")}</option>
               </select>
             </label>
-            <label className="block text-sm">
-              <span className="text-zinc-600">{t("itemDetails.room")}</span>
-              <select
-                value={protectedRoomId}
-                onChange={(event) => setProtectedRoomId(event.target.value)}
-                className="mt-1 w-full rounded-xl border border-black/10 bg-white px-3 py-2.5"
-              >
-                {protectedBuildingRooms.map((room) => (
-                  <option key={room.id} value={room.id}>
-                    {room.designation} · {t("inventory.floorShort")} {room.floorNumber}
-                  </option>
-                ))}
-              </select>
-            </label>
+            {!restoringDecommissioned ? <InventoryRoomPicker
+              key={protectedBuildingId}
+              rooms={protectedBuildingRooms}
+              value={validProtectedRoom ? protectedRoomId : ""}
+              onChange={setProtectedRoomId}
+              label={t("itemDetails.room")}
+            /> : null}
             {item.itemSection !== "it" ? <div className="sm:col-span-2">
               <TmcUserPicker
                 value={responsible}
@@ -901,7 +899,7 @@ export default function InventoryItemDetails({
                 </button>
               </div>
             ) : null}
-            {(item.status === "decommissioned" || item.status === "decommissioned_in_use") && status === "active" ? (
+            {restoringDecommissioned ? (
               <label className="block text-sm text-zinc-700 sm:col-span-2">
                 {t("itemDetails.restoreReason")}
                 <textarea value={restoreReason} onChange={(event) => setRestoreReason(event.target.value)} maxLength={1000} rows={2} className="mt-1 w-full rounded-xl border border-emerald-200 bg-white px-3 py-2.5" />
@@ -943,13 +941,7 @@ export default function InventoryItemDetails({
               <button
                 type="button"
                 onClick={() => void saveProtectedFields()}
-                disabled={
-                  saving ||
-                  !protectedRoomId ||
-                  ((item.category ?? item.itemType) !== "components" && !inventoryNumber.trim()) ||
-                  ((item.status === "decommissioned" || item.status === "decommissioned_in_use") && status === "active" && !restoreReason.trim()) ||
-                  (replaceQr && !qrReplaceReason.trim())
-                }
+                disabled={!canSaveProtectedFields}
                 className="rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
               >
                 {saving ? t("itemDetails.saving") : t("common.save")}

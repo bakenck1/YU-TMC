@@ -1,6 +1,7 @@
-import { fireEvent,render,screen,waitFor } from "@testing-library/react";
+import { fireEvent,render,screen,waitFor,within } from "@testing-library/react";
 import { afterEach,describe,expect,it,vi } from "vitest";
 
+import InventoryBuildingsManager from "@/components/InventoryBuildingsManager";
 import InventoryInspectionsManager from "@/components/InventoryInspectionsManager";
 import InventoryItemCreateForm from "@/components/InventoryItemCreateForm";
 import InventoryRoomFormModal from "@/components/InventoryRoomFormModal";
@@ -62,6 +63,11 @@ const ROOM: RoomDto = {
   createdAt: "2026-08-25T00:00:00.000Z",
   updatedAt: "2026-08-25T00:00:00.000Z",
 };
+
+function chooseCreationRoom(designation = ROOM.designation) {
+  fireEvent.focus(screen.getByRole("combobox", { name: /itemDetails\.room/ }));
+  fireEvent.click(screen.getByRole("option", { name: new RegExp("^" + designation + " ·") }));
+}
 
 describe("inventory setup actions", () => {
   afterEach(() => {
@@ -130,6 +136,18 @@ describe("inventory setup actions", () => {
     fireEvent.change(screen.getByLabelText(/items\.name/), { target: { value: "Cable" } });
     fireEvent.click(screen.getByRole("button", { name: "camera.open" }));
     fireEvent.click(screen.getByRole("button", { name: "capture-test-photo" }));
+    expect(submit.disabled).toBe(true);
+    fireEvent.click(submit);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    const room = screen.getByRole("combobox", { name: /itemDetails\.room/ });
+    fireEvent.change(room, { target: { value: ROOM.designation } });
+    expect(screen.getByRole("listbox", { name: /itemDetails\.room/ })).toBeDefined();
+    fireEvent.keyDown(room, { key: "Enter" });
+    expect(submit.disabled).toBe(true);
+    fireEvent.click(submit);
+    expect(fetchMock).not.toHaveBeenCalled();
+    chooseCreationRoom();
     expect(submit.disabled).toBe(false);
     fireEvent.click(submit);
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
@@ -166,6 +184,7 @@ describe("inventory setup actions", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "camera.open" }));
     fireEvent.click(screen.getByRole("button", { name: "capture-test-photo" }));
+    chooseCreationRoom();
     fireEvent.click(screen.getByRole("button", { name: "createItem.create" }));
 
     await waitFor(() => {
@@ -178,6 +197,61 @@ describe("inventory setup actions", () => {
         oneCCode: "00000001491",
       });
     });
+  });
+
+  it("requires a fresh room selection after changing buildings or reopening creation", () => {
+    const otherBuilding = { ...BUILDING, id: "other-building", name: "Other building" };
+    const otherRoom = { ...ROOM, id: "other-room", buildingId: otherBuilding.id, designation: "201" };
+    render(<InventoryItemCreateForm buildings={[BUILDING, otherBuilding]} rooms={[ROOM, otherRoom]} />);
+
+    const open = () => fireEvent.click(screen.getByRole("button", { name: "createItem.add" }));
+    const room = () => screen.getByRole<HTMLInputElement>("combobox", { name: /itemDetails\.room/ });
+    open();
+    chooseCreationRoom();
+    fireEvent.change(screen.getByLabelText("analytics.buildingFilter"), { target: { value: otherBuilding.id } });
+    expect(room().value).toBe("");
+    fireEvent.focus(room());
+    expect(screen.getAllByRole("option", { name: /inventory\.floorShort/ }).map((option) => option.textContent)).toEqual(["201 · inventory.floorShort 1"]);
+    chooseCreationRoom(otherRoom.designation);
+    fireEvent.click(screen.getByRole("button", { name: "common.cancel" }));
+    open();
+    expect(room().value).toBe("");
+  });
+
+  it("rejects an archived room resolved from its QR before opening item creation", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
+      resolution: {
+        status: "resolved",
+        qrStatus: "active",
+        canonicalKey: ROOM.qrCode,
+        target: {
+          kind: "room",
+          id: ROOM.id,
+          status: "archived",
+          title: ROOM.designation,
+          buildingName: BUILDING.name,
+        },
+      },
+    })));
+    render(<InventoryBuildingsManager initialBuildings={[]} actorRole="admin" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "building.scanRoom" }));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: ROOM.qrCode } });
+    fireEvent.click(screen.getByRole("button", { name: "scanner.verify" }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe("scanner.invalidCode");
+    expect(screen.queryByRole("dialog", { name: "createItem.add" })).toBeNull();
+  });
+
+  it("omits archived rooms from the item creation picker", () => {
+    const archivedRoom = { ...ROOM, id: "archived-room", designation: "102", status: "archived" as const };
+    render(<InventoryItemCreateForm rooms={[ROOM, archivedRoom]} openInitially />);
+
+    fireEvent.focus(screen.getByRole("combobox", { name: /itemDetails\.room/ }));
+    const roomList = screen.getByRole("listbox", { name: /itemDetails\.room/ });
+    expect(within(roomList).getAllByRole("option").map((option) => option.textContent)).toEqual([
+      "101 · inventory.floorShort 1",
+    ]);
   });
 
   it("hides the 1C code by default for every general category and omits it from the creation request", async () => {
@@ -197,6 +271,7 @@ describe("inventory setup actions", () => {
     fireEvent.change(screen.getByLabelText(/items\.name/), { target: { value: "Office chair" } });
     fireEvent.click(screen.getByRole("button", { name: "camera.open" }));
     fireEvent.click(screen.getByRole("button", { name: "capture-test-photo" }));
+    chooseCreationRoom();
     fireEvent.click(screen.getByRole("button", { name: "createItem.create" }));
 
     await waitFor(() => {
@@ -232,6 +307,7 @@ describe("inventory setup actions", () => {
     expect(screen.queryByLabelText(/itemDetails\.oneCCode/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "camera.open" }));
     fireEvent.click(screen.getByRole("button", { name: "capture-test-photo" }));
+    chooseCreationRoom();
     fireEvent.click(screen.getByRole("button", { name: "createItem.create" }));
     await waitFor(() => {
       const createCall = fetchMock.mock.calls.find(([input]) => String(input) === "/api/inventory/items");
@@ -249,11 +325,12 @@ describe("inventory setup actions", () => {
   ])("orders all room numbers naturally in the create form: %s", (...names) => {
     const rooms = names.map((designation, index) => ({ ...ROOM, id: `room-${index}`, designation, floorNumber: 2 }));
     render(<InventoryItemCreateForm rooms={rooms} openInitially />);
-    const select = screen.getByLabelText(/itemDetails\.room/) as HTMLSelectElement;
-    expect(Array.from(select.options, option => option.value)).toEqual([
-      "room-1", "room-3", "room-4", "room-0", "room-2",
-    ]);
-    expect(select.value).toBe("room-1");
+    const select = screen.getByRole<HTMLInputElement>("combobox", { name: /itemDetails\.room/ });
+    fireEvent.focus(select);
+    expect(screen.getAllByRole("option", { name: /inventory\.floorShort/ }).map((option) => option.textContent)).toEqual(
+      [names[1], names[3], names[4], names[0], names[2]].map((name) => name + " · inventory.floorShort 2"),
+    );
+    expect(select.value).toBe("");
     expect(rooms.map(row => row.designation)).toEqual(names);
   });
 
@@ -270,17 +347,14 @@ describe("inventory setup actions", () => {
 
     render(<InventoryItemCreateForm rooms={rooms} openInitially />);
 
-    const roomSelect = screen.getByLabelText(/itemDetails\.room/) as HTMLSelectElement;
-    expect(Array.from(roomSelect.options, (option) => option.value)).toEqual([
-      "room-a-2",
-      "room-a-10",
-      "room-b-1",
-      "room-d-1",
-      "room-e-1",
-      "room-b-2",
-      "room-e-2",
+    const roomSelect = screen.getByRole<HTMLInputElement>("combobox", { name: /itemDetails\.room/ });
+    fireEvent.focus(roomSelect);
+    expect(screen.getAllByRole("option", { name: /inventory\.floorShort/ }).map((option) => option.textContent)).toEqual([
+      "A102 · inventory.floorShort 1", "A110 · inventory.floorShort 1", "B105 · inventory.floorShort 1",
+      "D110 · inventory.floorShort 1", "E101 · inventory.floorShort 1", "B201 · inventory.floorShort 2",
+      "E201 · inventory.floorShort 2",
     ]);
-    expect(roomSelect.value).toBe("room-a-2");
+    expect(roomSelect.value).toBe("");
   });
 
   it("allows creating a room on floor zero in the Main Campus", async () => {
@@ -402,6 +476,7 @@ describe("inventory setup actions", () => {
     fireEvent.click(option);
     fireEvent.click(screen.getByRole("button", { name: "camera.open" }));
     fireEvent.click(screen.getByRole("button", { name: "capture-test-photo" }));
+    chooseCreationRoom();
     fireEvent.click(screen.getByRole("button", { name: "createItem.create" }));
 
     await waitFor(() => {
@@ -452,6 +527,7 @@ describe("inventory setup actions", () => {
     expect(screen.getByText("createItem.componentsNoBarcode")).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "camera.open" }));
     fireEvent.click(screen.getByRole("button", { name: "capture-test-photo" }));
+    chooseCreationRoom();
     fireEvent.click(screen.getByRole("button", { name: "createItem.create" }));
 
     await waitFor(() => {

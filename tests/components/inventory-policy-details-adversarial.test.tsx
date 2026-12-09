@@ -1,5 +1,6 @@
 import InventoryItemDetails from "@/components/InventoryItemDetails";
 import type { InventoryItemDto } from "@/lib/contracts/inventory-items";
+import type { RoomDto } from "@/lib/contracts/inventory-locations";
 import type { UserRole } from "@/lib/contracts/users";
 import { fireEvent,render,screen,waitFor,within } from "@testing-library/react";
 import { afterEach,describe,expect,it,vi } from "vitest";
@@ -106,5 +107,117 @@ describe("item photo gallery capacity", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: `items.photo ${count}` }));
     expect(within(dialog).getByText(`${count} / ${count}`)).not.toBeNull();
     expect(within(dialog).queryByRole("button", { name: "itemPhotos.add" }) !== null).toBe(count < 10);
+  });
+});
+
+describe("protected cabinet changes", () => {
+  const destination: RoomDto & { buildingName: string } = {
+    id: "10000000-0000-4000-8000-000000000005",
+    buildingId: "10000000-0000-4000-8000-000000000006",
+    buildingName: "Second building",
+    designation: "B001",
+    floorNumber: 0,
+    floorLabel: null,
+    qrCode: "qr-room",
+    status: "active",
+    version: 1,
+    createdAt: ITEM.createdAt,
+    updatedAt: ITEM.updatedAt,
+  };
+
+  function editor(item: InventoryItemDto, rooms: Array<RoomDto & { buildingName: string }>) {
+    return (
+      <InventoryItemDetails
+        initialItem={item}
+        canEditContent
+        canSendToService={false}
+        requiresServicePhoto={false}
+        canManageCode
+        operations={[]}
+        initialComments={[]}
+        canComment={false}
+        canManageProtected
+        rooms={rooms}
+        initialComponents={[]}
+        canManageComponents={false}
+        actorId={ITEM.id}
+        actorRole="admin"
+        hideComposition
+      />
+    );
+  }
+
+  function openProtectedEditor() {
+    fireEvent.click(screen.getByRole("button", { name: "itemDetails.protectedFields" }));
+    return within(screen.getByRole("dialog"));
+  }
+
+  it("keeps the existing cabinet visible and allows updating another field", async () => {
+    const fetcher = vi.fn().mockResolvedValue(Response.json({
+      item: { ...ITEM, condition: "damaged", version: 2 },
+    }));
+    vi.stubGlobal("fetch", fetcher);
+    render(editor(ITEM, [destination]));
+    const dialog = openProtectedEditor();
+
+    expect((dialog.getByRole("combobox", { name: "itemDetails.room" }) as HTMLInputElement).value).toContain(ITEM.room.designation);
+    fireEvent.change(dialog.getByLabelText("item.condition"), { target: { value: "damaged" } });
+    fireEvent.click(dialog.getByRole("button", { name: "common.save" }));
+
+    await waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
+    expect(JSON.parse(fetcher.mock.calls[0][1].body)).toMatchObject({ condition: "damaged", roomId: ITEM.room.id });
+  });
+
+  it("only saves an explicitly selected available cabinet", async () => {
+    const fetcher = vi.fn().mockResolvedValue(Response.json({
+      item: { ...ITEM, room: destination, version: 2 },
+    }));
+    vi.stubGlobal("fetch", fetcher);
+    const { rerender } = render(editor(ITEM, [destination]));
+    const dialog = openProtectedEditor();
+    const save = dialog.getByRole<HTMLButtonElement>("button", { name: "common.save" });
+
+    fireEvent.change(dialog.getByLabelText("analytics.buildingFilter"), { target: { value: destination.buildingId } });
+    fireEvent.change(dialog.getByRole("combobox", { name: "itemDetails.room" }), { target: { value: destination.designation } });
+    expect(save.disabled).toBe(true);
+    fireEvent.click(save);
+    expect(fetcher).not.toHaveBeenCalled();
+
+    fireEvent.click(dialog.getByRole("option", { name: /B001/ }));
+    expect(save.disabled).toBe(false);
+
+    rerender(editor(ITEM, [{ ...destination, status: "archived" }]));
+    expect(save.disabled).toBe(true);
+    fireEvent.click(save);
+    expect(fetcher).not.toHaveBeenCalled();
+
+    rerender(editor(ITEM, [destination]));
+    fireEvent.click(save);
+    await waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
+    expect(JSON.parse(fetcher.mock.calls[0][1].body)).toMatchObject({ roomId: destination.id });
+  });
+
+  it("restores the item without a destination after a building change", async () => {
+    const item = { ...ITEM, status: "decommissioned" as const };
+    const fetcher = vi.fn().mockResolvedValue(Response.json({
+      item: { ...item, status: "active", version: 2 },
+    }));
+    vi.stubGlobal("fetch", fetcher);
+    render(editor(item, [destination]));
+    const dialog = openProtectedEditor();
+
+    fireEvent.change(dialog.getByLabelText("analytics.buildingFilter"), { target: { value: destination.buildingId } });
+    fireEvent.change(dialog.getByLabelText("items.status"), { target: { value: "active" } });
+    expect(dialog.queryByRole("combobox", { name: "itemDetails.room" })).toBeNull();
+    fireEvent.change(dialog.getByLabelText("itemDetails.restoreReason"), { target: { value: "Restored" } });
+    fireEvent.click(dialog.getByRole("button", { name: "common.save" }));
+
+    await waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
+    expect(JSON.parse(fetcher.mock.calls[0][1].body)).toEqual({
+      operation: "restore_decommissioned",
+      version: item.version,
+      isProject: false,
+      reason: "Restored",
+    });
   });
 });

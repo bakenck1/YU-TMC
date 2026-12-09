@@ -31,11 +31,13 @@ export default function InventoryRoomQrScanner({
   onRoomResolved,
   hintKey = "scanner.roomHint",
   linkToDeniedRoom = false,
+  requireActiveRoom = false,
 }: {
   onClose: () => void;
   onRoomResolved: (room: ScannedRoom) => void;
   hintKey?: TranslationKey;
   linkToDeniedRoom?: boolean;
+  requireActiveRoom?: boolean;
 }) {
   const { language, t } = useAppSettings();
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -155,6 +157,10 @@ export default function InventoryRoomQrScanner({
             ? "scanner.itemInsteadRoom"
             : "scanner.buildingInsteadRoom",
         );
+        return;
+      }
+      if (requireActiveRoom && resolution.target.status !== "active") {
+        setMessageKey("scanner.invalidCode");
         return;
       }
       onRoomResolved({

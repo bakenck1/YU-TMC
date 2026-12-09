@@ -436,9 +436,14 @@ describe("TmcBulkActions", () => {
     fireEvent.change(screen.getByLabelText("tmc.bulk.building"), {
       target: { value: "55555555-5555-4555-8555-555555555555" },
     });
-    fireEvent.change(screen.getByLabelText("tmc.bulk.room"), {
-      target: { value: "66666666-6666-4666-8666-666666666666" },
-    });
+    const room = screen.getByLabelText("tmc.bulk.room");
+    expect((room as HTMLInputElement).value).toBe("");
+    fireEvent.focus(room);
+    const option = screen.getByRole("option", { name: /inventory\.floorShort/ });
+    fireEvent.change(room, { target: { value: option.textContent?.split(" · ")[0] } });
+    const submit = screen.getByRole("button", { name: "tmc.bulk.submitLocation" }) as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    fireEvent.click(screen.getByRole("option", { name: /inventory\.floorShort/ }));
     fireEvent.click(screen.getByRole("button", { name: "tmc.bulk.submitLocation" }));
 
     await waitFor(() => expect(onComplete).toHaveBeenCalled());

@@ -700,6 +700,7 @@ export default function InventoryBuildingsManager({
       ) : null}
       {scannerOpen ? (
         <InventoryRoomQrScanner
+          requireActiveRoom
           onClose={() => setScannerOpen(false)}
           onRoomResolved={(room) => {
             setScannerOpen(false);
@@ -725,7 +726,6 @@ export default function InventoryBuildingsManager({
           key={scannedRoom.id}
           rooms={[scannedRoom]}
           canViewOneCCode={actorRole === "admin"}
-          initialRoomId={scannedRoom.id}
           openInitially
           hideTrigger
           onCreated={() => setScannedRoom(null)}
