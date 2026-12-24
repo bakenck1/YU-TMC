@@ -28,7 +28,9 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
-  serverExternalPackages: ["pdfjs-dist", "@napi-rs/canvas"],
+  // ExcelJS reads local workbooks through Node. Keep its optional S3 adapter
+  // out of the server bundle so spreadsheet handling has no AWS dependency.
+  serverExternalPackages: ["exceljs", "pdfjs-dist", "@napi-rs/canvas"],
   outputFileTracingIncludes: {
     "/api/room-passports/*/file": ["./lib/server/pdf/validate-passport-worker.mjs", "./node_modules/pdfjs-dist/**/*", "./node_modules/@napi-rs/canvas*/**/*"],
   },
