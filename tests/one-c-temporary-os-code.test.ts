@@ -97,7 +97,7 @@ test("Excel groups a legacy TMP-number OS code match as found in MP and retains 
     assert.equal(workbookCell(sheet, "Первоначальная стоимость основных средств, KZT").value, 50000);
     assert.equal(workbookCell(sheet, "Цены строк МП, KZT").value, null);
   }
-  assert.equal(workbook.getWorksheet("Добавить в базу")!.rowCount, 5);
+  assert.equal(workbook.getWorksheet("Позиции 1С для проверки")!.rowCount, 5);
   assert.equal(workbook.getWorksheet("Не найдено в 1С")!.rowCount, 5);
   const materials = workbook.getWorksheet("МП")!;
   assert.equal(materials.rowCount, 6);
