@@ -95,7 +95,7 @@ function assertInventory(source) {
   );
   assertInventoryMapKeys(manifest.statuses, "statuses");
   assertInventoryMapKeys(manifest.evidenceStatus, "evidenceStatus");
-  if (!source.includes(manifest.created) || !source.includes(manifest.nextReview)) {
+  if (![manifest.created, manifest.lastReview, manifest.nextReview].every((date) => source.includes(date))) {
     problems.push("docs/legacy-compatibility.md: review dates must match the machine baseline");
   }
   if (!/90 (?:days|дней)/.test(source) || !source.includes("unknown")) {
@@ -107,8 +107,9 @@ function assertInventory(source) {
 
 function assertReviewWindow() {
   const created = parseDate(manifest.created, "created");
+  const lastReview = parseDate(manifest.lastReview, "lastReview");
   const nextReview = parseDate(manifest.nextReview, "nextReview");
-  const days = (nextReview - created) / 86_400_000;
+  const days = (nextReview - lastReview) / 86_400_000;
   if (days < 0 || days > manifest.evidenceRetentionDays) {
     problems.push(
       `baseline review window must be between 0 and ${manifest.evidenceRetentionDays} days`,
@@ -120,6 +121,9 @@ function assertReviewWindow() {
   if (!Number.isNaN(nextReview.valueOf())) {
     const today = new Date();
     today.setUTCHours(0, 0, 0, 0);
+    if (lastReview < created || lastReview > today) {
+      problems.push("last legacy compatibility review must fall between inventory creation and today");
+    }
     if (nextReview < today) {
       problems.push(`baseline nextReview ${manifest.nextReview} is overdue; complete the compatibility review`);
     }

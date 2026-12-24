@@ -24,9 +24,10 @@ legacy permission IDs и QR formats, новые файлы старого transf
 - Для import-only участков источник — sanitized migration output и количество
   успешно обработанных fixture records; содержимое секретных файлов в отчёт не
   попадает.
-- Counters хранятся минимум 90 дней. `2026-11-12` — дата следующего policy
-  review, вычисленная от создания inventory `2026-08-14`; это не начало и не
-  окончание production evidence window.
+- Counters хранятся минимум 90 дней. Реестр создан `2026-08-14`. Проверка
+  `2026-12-24` подтвердила границы совместимости в исходном коде и регрессионные
+  сценарии. Статус production telemetry остаётся `unknown`. Следующий review
+  запланирован на `2027-03-24`.
 - Если structured telemetry ещё не подключена, `evidence_status=unknown`.
   Это блокирует sunset, но не является доказательством отсутствия usage.
 - С 2026-09-08 все шесть boundaries пишут allowlisted `legacy.usage` envelope,

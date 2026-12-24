@@ -1,6 +1,7 @@
 {
   "created": "2026-08-14",
-  "nextReview": "2026-11-12",
+  "lastReview": "2026-12-24",
+  "nextReview": "2027-03-24",
   "evidenceRetentionDays": 90,
   "telemetryEvent": "legacy.usage",
   "owners": {

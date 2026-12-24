@@ -45,6 +45,7 @@ function assertPolicyDocument(manifest, source) {
     "immutable evidence",
     "Owner: repository maintainer",
     manifest.created,
+    manifest.lastReview,
     manifest.nextReview,
     "Historical reports are never rewritten",
     "backup and restore",
@@ -67,8 +68,9 @@ function assertPolicyDocument(manifest, source) {
 
 function assertReviewWindow(manifest) {
   const created = parseDate(manifest.created, "created");
+  const lastReview = parseDate(manifest.lastReview, "lastReview");
   const nextReview = parseDate(manifest.nextReview, "nextReview");
-  const interval = (nextReview - created) / 86_400_000;
+  const interval = (nextReview - lastReview) / 86_400_000;
   if (manifest.reviewIntervalDays !== 90) {
     problems.push("repository artifact review interval must remain 90 days");
   }
@@ -79,6 +81,9 @@ function assertReviewWindow(manifest) {
   }
   const today = new Date();
   today.setUTCHours(0, 0, 0, 0);
+  if (lastReview < created || lastReview > today) {
+    problems.push("last artifact review must fall between policy creation and today");
+  }
   if (!Number.isNaN(nextReview.valueOf()) && nextReview < today) {
     problems.push(`repository artifact review ${manifest.nextReview} is overdue`);
   }

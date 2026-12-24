@@ -6,7 +6,8 @@ Status: active.
 
 Owner: repository maintainer.
 
-Created: 2026-08-14. Next review: 2026-11-12. The review interval is 90 days.
+Created: 2026-08-14. Reviewed: 2026-12-24. Next review: 2027-03-24.
+The review interval is 90 days.
 
 The repository keeps `_audit/` as tracked immutable evidence until an external
 archive satisfies the migration criteria below. This is a provenance and
@@ -118,4 +119,6 @@ when all of these are true:
 6. the restore check passes before the tracked copy is removed.
 
 Until then, deleting `_audit/` or rewriting historical reports is not an
-acceptable cleanup. The next policy review is 2026-11-12.
+acceptable cleanup. The 2026-12-24 review checked the evidence catalog, pinned
+audit source, migration history, and runtime artifact boundaries. The next
+policy review is 2027-03-24.
