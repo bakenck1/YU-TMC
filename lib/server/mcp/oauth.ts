@@ -123,14 +123,14 @@ function escapeHtml(value: string) {
   return value.replace(/[&<>"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[character]!);
 }
 
-export async function displayConsent(request: NextRequest) {
-  const config = mcpConfig();
-  if (!config) return privateJson({ error: "not_found" }, 404);
-  const limited = await limit(request);
-  if (limited) return limited;
-  const context = await consentContext(request);
-  if (!context) return privateJson({ error: "authorization_expired", message: "Начните подключение заново в ChatGPT." }, 400);
-  return new Response(`<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Подключение YU Inventory</title><main><h1>Подключение YU Inventory к ChatGPT</h1><p>Вы вошли как <strong>${escapeHtml(context.account.name)}</strong> (${escapeHtml(context.subject)}).</p><p>ChatGPT получит доступ на чтение данных в пределах прав вашей учётной записи.</p><form method="post" action="${CONSENT_PATH}?id=${context.authorization.id}"><button name="decision" value="allow">Подключить</button> <button name="decision" value="deny">Отмена</button></form></main></html>`, {
+function consentPage(body: string, options: { status?: number; destination?: URL } = {}) {
+  // Chromium applies the form-action policy to HTTP redirects from a form.
+  // Finish the same-origin submission before navigating to the OAuth client.
+  const refresh = options.destination
+    ? `<meta http-equiv="refresh" content="0;url=${escapeHtml(options.destination.href)}">`
+    : "";
+  return new NextResponse(`<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer">${refresh}<title>Подключение YU Inventory</title></head><body><main>${body}</main></body></html>`, {
+    status: options.status,
     headers: {
       "content-type": "text/html; charset=utf-8",
       "cache-control": "no-store",
@@ -138,6 +138,20 @@ export async function displayConsent(request: NextRequest) {
       "content-security-policy": "default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
     },
   });
+}
+
+function expiredConsent() {
+  return consentPage("<h1>Подключение YU Inventory</h1><p>Срок подтверждения истёк. Откройте YU Inventory в ChatGPT и начните подключение заново.</p>", { status: 400 });
+}
+
+export async function displayConsent(request: NextRequest) {
+  const config = mcpConfig();
+  if (!config) return privateJson({ error: "not_found" }, 404);
+  const limited = await limit(request);
+  if (limited) return limited;
+  const context = await consentContext(request);
+  if (!context) return expiredConsent();
+  return consentPage(`<h1>Подключение YU Inventory к ChatGPT</h1><p>Вы вошли как <strong>${escapeHtml(context.account.name)}</strong> (${escapeHtml(context.subject)}).</p><p>ChatGPT получит доступ на чтение данных в пределах прав вашей учётной записи.</p><form method="post" action="${CONSENT_PATH}?id=${context.authorization.id}"><button name="decision" value="allow">Подключить</button> <button name="decision" value="deny">Отмена</button></form>`);
 }
 
 async function form(request: Request) {
@@ -160,7 +174,8 @@ export async function confirmConsent(request: NextRequest) {
   if (limited) return limited;
   const decision = (await form(request))?.get("decision");
   const context = await consentContext(request);
-  if (!context || (decision !== "allow" && decision !== "deny")) return privateJson({ error: "invalid_request" }, 400);
+  if (!context) return expiredConsent();
+  if (decision !== "allow" && decision !== "deny") return privateJson({ error: "invalid_request" }, 400);
   const { authorization, account, subject } = context;
   const callback = new URL(CHATGPT_REDIRECT);
   callback.searchParams.set("state", authorization.state);
@@ -176,7 +191,7 @@ export async function confirmConsent(request: NextRequest) {
   } else {
     callback.searchParams.set("error", "access_denied");
   }
-  const response = redirect(callback);
+  const response = consentPage(`<h1>Возврат в ChatGPT</h1><p><a href="${escapeHtml(callback.href)}">Продолжить в ChatGPT</a></p>`, { destination: callback });
   for (const key of [pendingCookie, proofCookie]) {
     response.cookies.set(key, "", { ...cookieOptions(config.origin), maxAge: 0 });
   }

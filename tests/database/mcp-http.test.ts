@@ -105,11 +105,25 @@ describe("Inventory remote MCP", () => {
       }));
     }
     const response = await consent();
-    const returnUrl = new URL(response.headers.get("location")!);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("location")).toBeNull();
+    expect(response.headers.get("content-security-policy")).toContain("form-action 'self'");
+    const confirmation = await response.text();
+    const callbackUrl = confirmation.match(/<meta http-equiv="refresh" content="0;url=([^"]+)">/)?.[1];
+    expect(callbackUrl).toBeTruthy();
+    expect(confirmation).toContain(`href="${callbackUrl}"`);
+    const returnUrl = new URL(callbackUrl!.replaceAll("&amp;", "&"));
     expect(returnUrl.origin).toBe(new URL(CHATGPT_REDIRECT).origin);
     expect(returnUrl.searchParams.get("iss")).toBe(origin);
     expect(returnUrl.searchParams.get("state")).toBe(authorization.state);
-    expect(new URL((await consent()).headers.get("location")!).searchParams.get("code")).toBeNull();
+    const replay = await (await consent()).text();
+    expect(replay).toContain("error=access_denied");
+    expect(replay).not.toContain("&amp;code=");
+    const expired = await confirmConsent(new NextRequest(origin + destination, {
+      method: "POST", headers: { origin }, body: new URLSearchParams({ decision: "allow" }),
+    }));
+    expect(expired.status).toBe(400);
+    expect(await expired.text()).toContain("начните подключение заново");
     const grant = {
       grant_type: "authorization_code", code: returnUrl.searchParams.get("code")!,
       redirect_uri: CHATGPT_REDIRECT, code_verifier: verifier,
