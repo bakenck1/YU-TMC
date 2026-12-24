@@ -9,6 +9,8 @@ import { createInventoryMcp } from "@/lib/server/mcp/tools";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+const browserHelp = `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>YU Inventory MCP</title></head><body><main><h1>Подключение YU Inventory</h1><p>Откройте плагин YU Inventory в ChatGPT, нажмите «Connect» и войдите через YESSENOV ID.</p><p><a href="https://chatgpt.com/plugins">Открыть плагины ChatGPT</a></p></main></body></html>`;
+
 async function handle(request: Request) {
   const config = mcpConfig();
   if (!config) return privateJson({ error: "not_found" }, 404);
@@ -22,11 +24,14 @@ async function handle(request: Request) {
   const token = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(request.headers.get("authorization") ?? "")?.[1];
   const account = token ? await accountForToken(token, config.resource) : null;
   if (!account) {
-    return new Response(null, {
+    const isBrowserNavigation = request.method === "GET" &&
+      (request.headers.get("accept") ?? "").includes("text/html");
+    return new Response(isBrowserNavigation ? browserHelp : null, {
       status: 401,
       headers: {
         "cache-control": "no-store",
         "www-authenticate": `Bearer resource_metadata="${config.origin}${RESOURCE_METADATA}", scope="${SCOPE}"`,
+        ...(isBrowserNavigation ? { "content-type": "text/html; charset=utf-8" } : {}),
       },
     });
   }

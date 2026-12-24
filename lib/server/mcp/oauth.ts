@@ -129,12 +129,14 @@ function consentPage(body: string, options: { status?: number; destination?: URL
   const refresh = options.destination
     ? `<meta http-equiv="refresh" content="0;url=${escapeHtml(options.destination.href)}">`
     : "";
-  return new NextResponse(`<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer">${refresh}<title>Подключение YU Inventory</title></head><body><main>${body}</main></body></html>`, {
+  // A no-referrer form document makes Chromium send Origin: null on its POST.
+  const referrerPolicy = options.destination ? "no-referrer" : "same-origin";
+  return new NextResponse(`<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="${referrerPolicy}">${refresh}<title>Подключение YU Inventory</title></head><body><main>${body}</main></body></html>`, {
     status: options.status,
     headers: {
       "content-type": "text/html; charset=utf-8",
       "cache-control": "no-store",
-      "referrer-policy": "no-referrer",
+      "referrer-policy": referrerPolicy,
       "content-security-policy": "default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
     },
   });

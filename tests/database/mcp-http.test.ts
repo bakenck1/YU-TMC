@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { GET as metadata } from "@/app/.well-known/oauth-protected-resource/api/mcp/route";
 import { GET as discovery } from "@/app/.well-known/oauth-authorization-server/route";
-import { POST as mcp } from "@/app/api/mcp/route";
+import { GET as mcpGet, POST as mcp } from "@/app/api/mcp/route";
 import { createSessionToken, SESSION_COOKIE_NAME } from "@/lib/security/session";
 import { CHATGPT_CLIENT, CHATGPT_REDIRECT, MCP_PATH, SCOPE } from "@/lib/server/mcp/config";
 import { digest } from "@/lib/server/mcp/oauth-store";
@@ -75,6 +75,10 @@ describe("Inventory remote MCP", () => {
     const unauthorized = await rpc("tools/list", {});
     expect(unauthorized.status).toBe(401);
     expect(unauthorized.headers.get("www-authenticate")).toContain("oauth-protected-resource/api/mcp");
+    const browserResponse = await mcpGet(new Request(resource, { headers: { accept: "text/html" } }));
+    expect(browserResponse.status).toBe(401);
+    expect(browserResponse.headers.get("www-authenticate")).toBe(unauthorized.headers.get("www-authenticate"));
+    expect(await browserResponse.text()).toContain("Открыть плагины ChatGPT");
     expect((await rpc("tools/list", {}, undefined, { origin: "https://external.test" })).status).toBe(403);
     expect((await requestAuthorization({ ...authorization, redirect_uri: "https://external.test" })).status).toBe(400);
   });
@@ -97,7 +101,11 @@ describe("Inventory remote MCP", () => {
     const proof = ssoResponse.headers.get("set-cookie")!.split(";", 1)[0];
     const cookie = [pending, proof, sessionCookie].join("; ");
     const browser = new NextRequest(origin + destination, { headers: { cookie } });
-    expect(await (await displayConsent(browser)).text()).toContain(user.name);
+    const consentPage = await displayConsent(browser);
+    expect(consentPage.headers.get("referrer-policy")).toBe("same-origin");
+    const consentPageHtml = await consentPage.text();
+    expect(consentPageHtml).toContain(user.name);
+    expect(consentPageHtml).toContain('<meta name="referrer" content="same-origin">');
 
     function consent() {
       return confirmConsent(new NextRequest(origin + destination, {
@@ -107,6 +115,7 @@ describe("Inventory remote MCP", () => {
     const response = await consent();
     expect(response.status).toBe(200);
     expect(response.headers.get("location")).toBeNull();
+    expect(response.headers.get("referrer-policy")).toBe("no-referrer");
     expect(response.headers.get("content-security-policy")).toContain("form-action 'self'");
     const confirmation = await response.text();
     const callbackUrl = confirmation.match(/<meta http-equiv="refresh" content="0;url=([^"]+)">/)?.[1];
