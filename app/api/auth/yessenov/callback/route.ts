@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 
 import { getApplicationServices } from "@/lib/server/application";
+import { bindMcpSso, mcpSsoContinuation } from "@/lib/server/mcp/oauth";
 import {
   canAccessPath,
   defaultPathForRole,
@@ -86,19 +87,22 @@ async function handleGet(request: NextRequest) {
       return finish(request, config.redirectUri, null, "yessenov_account_blocked");
     }
     const returnTo = transaction.returnTo;
+    const mcpDestination = mcpSsoContinuation(request, returnTo);
     const destination =
-      isSafeReturnPath(returnTo) &&
+      mcpDestination ?? (isSafeReturnPath(returnTo) &&
       canAccessPath(authentication.user.role, returnTo!)
         ? returnTo!
-        : defaultPathForRole(authentication.user.role);
+        : defaultPathForRole(authentication.user.role));
     const response = finish(request, config.redirectUri, destination);
+    const sessionToken = createSessionToken(
+      authentication.user,
+      SESSION_TTL_SECONDS,
+      authentication.sessionVersion,
+    );
+    if (mcpDestination) bindMcpSso(response, mcpDestination, sessionToken);
     response.cookies.set({
       name: SESSION_COOKIE_NAME,
-      value: createSessionToken(
-        authentication.user,
-        SESSION_TTL_SECONDS,
-        authentication.sessionVersion,
-      ),
+      value: sessionToken,
       ...sessionCookieOptions({
         maxAge: SESSION_TTL_SECONDS,
         sameSite: "lax",

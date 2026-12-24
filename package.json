@@ -45,6 +45,7 @@
     "db:reset-users": "tsx scripts/db/reset-users.ts"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
     "@zxing/browser": "^0.2.1",
     "@zxing/library": "^0.23.0",
     "drizzle-orm": "^0.45.2",
@@ -52,7 +53,7 @@
     "fast-xml-parser": "^5.11.1",
     "framer-motion": "^12.42.2",
     "lucide-react": "^1.25.0",
-    "next": "16.4.2",
+    "next": "16.5.2",
     "pdfjs-dist": "^6.4.299",
     "pg": "^8.22.0",
     "qrcode": "^1.5.4",
@@ -81,7 +82,7 @@
     "@vitejs/plugin-react": "^6.0.5",
     "drizzle-kit": "^0.31.10",
     "eslint": "^9",
-    "eslint-config-next": "16.4.2",
+    "eslint-config-next": "16.5.2",
     "jsdom": "^30.0.1",
     "storybook": "^10.5.7",
     "tailwindcss": "^4",

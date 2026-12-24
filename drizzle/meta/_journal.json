@@ -442,6 +442,13 @@
       "when": 1794480805359,
       "tag": "20261112105325_one-c-library-fund-assets",
       "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1798088133195,
+      "tag": "20261224045533_inventory-mcp",
+      "breakpoints": true
     }
   ]
 }

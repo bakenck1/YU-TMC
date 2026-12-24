@@ -84,6 +84,7 @@ export async function writeSchemaContract(
       `grant delete on table
          "yu_inventory"."web_push_subscriptions",
          "yu_inventory"."password_reset_challenges",
+         "yu_inventory"."mcp_credentials",
          "yu_inventory"."security_rate_limits",
          "yu_inventory"."item_network_addresses",
          "yu_inventory"."items"

@@ -65,6 +65,16 @@ import { PASSPORT_STATUSES, PASSPORT_REJECTION_REASONS } from "@/lib/contracts/r
  */
 export const inventorySchema = pgSchema("yu_inventory");
 
+export const mcpCredentials = inventorySchema.table("mcp_credentials", {
+  digest: text().primaryKey(),
+  kind: text().notNull(),
+  binding: jsonb().notNull(),
+  expiresAt: timestamp({ withTimezone: true }).notNull(),
+}, (table) => [
+  check("mcp_credentials_kind", sql`${table.kind} in ('consent', 'code', 'access', 'refresh')`),
+  index("mcp_credentials_expiry_idx").on(table.expiresAt),
+]);
+
 export const oneCLibraryFundNamesTable = inventorySchema.table("one_c_library_fund_names", {
   nameHash: varchar({ length: 64 }).primaryKey(),
   sourceSha256: varchar({ length: 64 }).notNull(),
