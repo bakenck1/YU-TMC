@@ -1,5 +1,6 @@
 import "server-only";
 
+import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { rateLimitedResponse } from "@/lib/security/rate-limiter";
@@ -201,25 +202,43 @@ export async function confirmConsent(request: NextRequest) {
 }
 
 export async function redeemToken(request: NextRequest) {
-  const config = mcpConfig();
-  if (!config) return privateJson({ error: "not_found" }, 404);
-  const limited = await limit(request, "token");
-  if (limited) return limited;
-  const fields = await form(request);
-  if (fields?.get("client_id") !== CHATGPT_CLIENT) return privateJson({ error: "invalid_client" }, 400);
-  if (fields.has("resource") && fields.get("resource") !== config.resource) return privateJson({ error: "invalid_target" }, 400);
-  const grant = fields.get("grant_type");
-  if (grant !== "authorization_code" && grant !== "refresh_token") return privateJson({ error: "unsupported_grant_type" }, 400);
-  const isCode = grant === "authorization_code";
-  const verifier = fields.get("code_verifier") ?? "";
-  const value = fields.get(isCode ? "code" : "refresh_token") ?? "";
-  if (!credential.test(value) || (isCode && (fields.get("redirect_uri") !== CHATGPT_REDIRECT || !/^[A-Za-z0-9._~-]{43,128}$/.test(verifier)))) {
-    return privateJson({ error: "invalid_grant" }, 400);
+  const requestId = randomUUID();
+  let stage: "token" | "authorization_code" | "refresh_token" = "token";
+  function complete(response: Response, errorCode: string | null = null, issued = false) {
+    console.info(JSON.stringify({
+      event: "inventory_mcp_oauth_exchange", timestamp: new Date().toISOString(), request_id: requestId,
+      stage, result: response.status, error_code: errorCode, refresh_token_issued: issued,
+    }));
+    response.headers.set("x-request-id", requestId);
+    return response;
   }
-  const token = await exchangeCredential({
-    kind: isCode ? "code" : "refresh", credential: value,
-    challenge: isCode ? digest(verifier) : null, resource: config.resource,
-  });
-  console.info("inventory_mcp_oauth_exchange", { grant, outcome: token ? "issued" : "invalid_grant" });
-  return token ? privateJson(token) : privateJson({ error: "invalid_grant" }, 400);
+  const error = (code: string, status = 400) => complete(privateJson({ error: code }, status), code);
+  const config = mcpConfig();
+  if (!config) return error("not_found", 404);
+  try {
+    const limited = await limit(request, "token");
+    if (limited) return complete(limited, "too_many_requests");
+    const fields = await form(request);
+    if (!fields) return error("invalid_request");
+    const grant = fields.get("grant_type");
+    if (grant !== "authorization_code" && grant !== "refresh_token") return error("unsupported_grant_type");
+    stage = grant;
+    if (fields.get("client_id") !== CHATGPT_CLIENT) return error("invalid_client");
+    if (fields.has("resource") && fields.get("resource") !== config.resource) return error("invalid_target");
+    const scopes = fields.get("scope")?.trim().split(/ +/u);
+    if (scopes?.some((scope) => scope !== SCOPE && scope !== OFFLINE_SCOPE)) return error("invalid_scope");
+    const isCode = grant === "authorization_code";
+    const verifier = fields.get("code_verifier") ?? "";
+    const value = fields.get(isCode ? "code" : "refresh_token") ?? "";
+    if (!credential.test(value) || (isCode && (fields.get("redirect_uri") !== CHATGPT_REDIRECT || !/^[A-Za-z0-9._~-]{43,128}$/.test(verifier)))) {
+      return error("invalid_grant");
+    }
+    const token = await exchangeCredential({
+      kind: isCode ? "code" : "refresh", credential: value,
+      challenge: isCode ? digest(verifier) : null, resource: config.resource,
+    });
+    return token ? complete(privateJson(token), null, true) : error("invalid_grant");
+  } catch {
+    return error("temporarily_unavailable", 503);
+  }
 }

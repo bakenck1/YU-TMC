@@ -1,4 +1,4 @@
-import { mcpConfig, OFFLINE_SCOPE, privateJson, SCOPE } from "@/lib/server/mcp/config";
+import { mcpConfig, privateJson, SCOPE } from "@/lib/server/mcp/config";
 
 export function GET() {
   const config = mcpConfig();
@@ -7,7 +7,7 @@ export function GET() {
     resource: config.resource,
     authorization_servers: [config.origin],
     bearer_methods_supported: ["header"],
-    scopes_supported: [SCOPE, OFFLINE_SCOPE],
+    scopes_supported: [SCOPE],
     resource_name: "YU Inventory",
   });
 }

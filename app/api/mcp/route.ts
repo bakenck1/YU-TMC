@@ -2,6 +2,7 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { ApplicationError } from "@/lib/domain/application-error";
 import { rateLimitedResponse } from "@/lib/security/rate-limiter";
 import { readLimitedBody } from "@/lib/server/http/request-body";
+import { observeHttpRequest } from "@/lib/server/observability";
 import { mcpConfig, privateJson, RESOURCE_METADATA, SCOPE } from "@/lib/server/mcp/config";
 import { accountForToken } from "@/lib/server/mcp/oauth-store";
 import { consumeMcpRateLimit } from "@/lib/server/mcp/rate-limit";
@@ -20,10 +21,13 @@ async function handle(request: Request) {
     return privateJson({ error: "forbidden_origin" }, 403);
   }
 
-  const token = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(request.headers.get("authorization") ?? "")?.[1];
-  const account = token ? await accountForToken(token, config.resource) : null;
+  const authorization = request.headers.get("authorization");
+  const token = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(authorization ?? "")?.[1];
+  const access = token ? await accountForToken(token, config.resource) : null;
+  const account = access?.account;
   const limit = await consumeMcpRateLimit(request, account ? "account" : "anonymous", account?.userId);
   if (!limit.allowed) return rateLimitedResponse(limit);
+  const challenge = `resource_metadata="${config.origin}${RESOURCE_METADATA}", scope="${SCOPE}"`;
   if (!account) {
     const isBrowserNavigation = request.method === "GET" &&
       (request.headers.get("accept") ?? "").includes("text/html");
@@ -31,9 +35,15 @@ async function handle(request: Request) {
       status: 401,
       headers: {
         "cache-control": "no-store",
-        "www-authenticate": `Bearer ${token ? 'error="invalid_token", ' : ""}resource_metadata="${config.origin}${RESOURCE_METADATA}", scope="${SCOPE}"`,
+        "www-authenticate": `Bearer ${authorization ? 'error="invalid_token", ' : ""}${challenge}`,
         ...(isBrowserNavigation ? { "content-type": "text/html; charset=utf-8" } : {}),
       },
+    });
+  }
+  if (!access.scopes.includes(SCOPE)) {
+    return new Response(null, {
+      status: 403,
+      headers: { "cache-control": "no-store", "www-authenticate": `Bearer error="insufficient_scope", ${challenge}` },
     });
   }
 
@@ -66,12 +76,8 @@ async function handle(request: Request) {
 }
 
 export async function POST(request: Request) {
-  try {
-    return await handle(request);
-  } catch (error) {
-    console.error("inventory_mcp_failed", error instanceof Error ? error.name : "UnknownError");
-    return privateJson({ error: "inventory_unavailable" }, 503);
-  }
+  return observeHttpRequest(request, "/api/mcp", () =>
+    handle(request).catch(() => privateJson({ error: "inventory_unavailable" }, 503)));
 }
 
 export { POST as GET, POST as DELETE };

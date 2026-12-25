@@ -17,7 +17,7 @@ const origin = "https://inventory.test";
 const resource = origin + MCP_PATH;
 const authPath = "/api/mcp/oauth/authorize";
 const tokenPath = "/api/mcp/oauth/token";
-const user = { email: "inventory-mcp@example.test", name: "MCP Employee", role: "employee" } as const;
+const user = { email: "inventory-mcp@example.test", name: "MCP Administrator", role: "admin" } as const;
 const userId = randomUUID();
 const verifier = randomBytes(32).toString("base64url");
 const authorization = {
@@ -60,7 +60,7 @@ describe("Inventory remote MCP", () => {
     await setupTmcTransferDatabase();
     await database.query(
       `insert into yu_inventory.users (id, code, email, full_name, role, created_at, updated_at)
-       values ($1, 'mcp-user', $2, $3, 'employee', now(), now())`,
+       values ($1, 'mcp-user', $2, $3, 'admin', now(), now())`,
       [userId, user.email, user.name],
     );
   });
@@ -71,8 +71,11 @@ describe("Inventory remote MCP", () => {
   });
 
   it("discovers the exact resource and blocks anonymous requests, foreign origins and unregistered redirects", async () => {
-    expect(await metadata().json()).toMatchObject({ resource, authorization_servers: [origin], scopes_supported: [SCOPE, "offline_access"] });
-    expect(await discovery().json()).toMatchObject({ code_challenge_methods_supported: ["S256"], issuer: origin });
+    expect(await metadata().json()).toMatchObject({ resource, authorization_servers: [origin], scopes_supported: [SCOPE] });
+    expect(await discovery().json()).toMatchObject({
+      code_challenge_methods_supported: ["S256"], issuer: origin,
+      scopes_supported: [SCOPE, "offline_access"], grant_types_supported: ["authorization_code", "refresh_token"],
+    });
     const unauthorized = await rpc("tools/list", {});
     expect(unauthorized.status).toBe(401);
     expect(unauthorized.headers.get("www-authenticate")).toContain("oauth-protected-resource/api/mcp");
@@ -153,28 +156,63 @@ describe("Inventory remote MCP", () => {
     const listing = await (await rpc("tools/list", {}, access)).json();
     const names = listing.result.tools.map((tool: { name: string }) => tool.name);
     expect(names).toContain("my_inventory");
-    expect(names).not.toContain("one_c_registry");
-    const call = await (await rpc("tools/call", { name: "whoami", arguments: {} }, access)).json();
-    expect(JSON.parse(call.result.content[0].text)).toMatchObject({ fullName: user.name, role: "employee" });
+    expect(names).toContain("one_c_registry");
+    async function readTool(accessToken: string, name: string, args: Record<string, string> = {}) {
+      const response = await rpc("tools/call", { name, arguments: args }, accessToken);
+      expect(response.status).toBe(200);
+      const call = await response.json();
+      expect(call.error).toBeUndefined();
+      expect(call.result.isError).not.toBe(true);
+      return JSON.parse(call.result.content[0].text);
+    }
+    expect(await readTool(access, "whoami")).toMatchObject({ fullName: user.name, role: "admin" });
+    expect(await readTool(access, "inventory_summary")).toMatchObject({ count: 0 });
+    expect((await rpc("tools/list", {}, refresh)).status).toBe(401);
+    const scopedOut = await database.query(
+      "update yu_inventory.mcp_credentials set binding = binding || '{\"scopes\":[]}'::jsonb where digest = $1", [digest(access)],
+    );
+    expect(scopedOut.rowCount).toBe(1);
+    const denied = await rpc("tools/list", {}, access);
+    expect(denied.status).toBe(403);
+    expect(denied.headers.get("www-authenticate")).toContain('error="insufficient_scope"');
 
     await database.query("update yu_inventory.mcp_credentials set expires_at = now() - interval '1 second' where digest = $1", [digest(access)]);
     const expiredAccess = await rpc("tools/list", {}, access);
     expect(expiredAccess.status).toBe(401);
     expect(expiredAccess.headers.get("www-authenticate")).toContain('error="invalid_token"');
     await database.query("update yu_inventory.mcp_credentials set expires_at = now() + interval '1 day' where digest = $1", [digest(refresh)]);
-    const refreshed = await token({ grant_type: "refresh_token", refresh_token: refresh });
-    expect(refreshed.status).toBe(200);
-    const { access_token: renewedAccess, refresh_token: renewedRefresh } = await refreshed.json();
+    const refreshGrant = { grant_type: "refresh_token", refresh_token: refresh };
+    expect((await token({ ...refreshGrant, client_id: "other-client" })).status).toBe(400);
+    expect((await token({ ...refreshGrant, resource: "https://other.test/mcp" })).status).toBe(400);
+    const refreshed = await Promise.all([token(refreshGrant), token(refreshGrant)]);
+    expect(refreshed.map((reply) => reply.status)).toEqual([200, 200]);
+    const [initial, retry] = await Promise.all(refreshed.map((reply) => reply.json()));
+    const { access_token: renewedAccess, refresh_token: renewedRefresh } = initial;
+    expect(retry).toMatchObject({ access_token: renewedAccess, refresh_token: renewedRefresh, token_type: "Bearer" });
     expect(renewedRefresh).not.toBe(refresh);
-    expect((await rpc("tools/call", { name: "whoami", arguments: {} }, renewedAccess)).status).toBe(200);
+    await Promise.all([
+      readTool(renewedAccess, "whoami"), readTool(renewedAccess, "inventory_summary"),
+      readTool(renewedAccess, "inspections"), readTool(renewedAccess, "one_c_source_status", { source: "MP" }),
+    ]);
     const renewal = await database.query("select expires_at > now() + interval '89 days' as renewed from yu_inventory.mcp_credentials where digest = $1", [digest(renewedRefresh)]);
     expect(renewal.rows).toEqual([{ renewed: true }]);
-    expect((await token({ grant_type: "refresh_token", refresh_token: refresh })).status).toBe(400);
-    await database.query("update yu_inventory.users set version = version + 1 where id = $1", [userId]);
+    await database.query("update yu_inventory.mcp_credentials set expires_at = now() - interval '1 second' where digest = $1", [digest(refresh)]);
+    expect((await token(refreshGrant)).status).toBe(400);
+    // Advance the remaining lifetimes by a day without waiting in CI.
+    await database.query(
+      "update yu_inventory.mcp_credentials set expires_at = expires_at - interval '1 day' where digest = any($1::text[])",
+      [[digest(renewedAccess), digest(renewedRefresh)]],
+    );
     expect((await rpc("tools/list", {}, renewedAccess)).status).toBe(401);
+    const nextDay = await token({ grant_type: "refresh_token", refresh_token: renewedRefresh });
+    expect(nextDay.status).toBe(200);
+    const { access_token: latestAccess, refresh_token: latestRefresh } = await nextDay.json();
+    expect(await readTool(latestAccess, "whoami")).toMatchObject({ role: "admin" });
+    await database.query("update yu_inventory.users set version = version + 1 where id = $1", [userId]);
+    expect((await rpc("tools/list", {}, latestAccess)).status).toBe(401);
     const sharedGateway = new Request(resource);
     for (let i = 0; i < 180; i++) await consumeMcpRateLimit(sharedGateway, "anonymous");
     expect((await rpc("tools/list", {})).status).toBe(429);
-    expect((await token({ grant_type: "refresh_token", refresh_token: renewedRefresh })).status).toBe(400);
+    expect((await token({ grant_type: "refresh_token", refresh_token: latestRefresh })).status).toBe(400);
   });
 });
