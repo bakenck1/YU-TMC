@@ -3,19 +3,17 @@ import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { getDatabasePool } from "@/lib/db/client";
 import { getApplicationServices } from "@/lib/server/application";
-import { SCOPE } from "./config";
+import { OFFLINE_SCOPE, SCOPE } from "./config";
 
 const table = "yu_inventory.mcp_credentials";
 const accessSeconds = 600;
-const refreshSeconds = 30 * 24 * 60 * 60;
+const refreshSeconds = 90 * 24 * 60 * 60;
 
 export interface AccountBinding {
   subject: string;
   accountId: string;
   sessionVersion: number;
   resource: string;
-  offline: boolean;
-  refreshUntil?: number;
 }
 
 interface CodeBinding extends AccountBinding {
@@ -79,9 +77,8 @@ export async function exchangeCredential(input: {
       return null;
     }
 
-    const { subject, accountId, sessionVersion, resource, offline } = record.binding;
-    const refreshUntil = record.binding.refreshUntil ?? Date.now() + refreshSeconds * 1000;
-    const binding = { subject, accountId, sessionVersion, resource, offline, refreshUntil };
+    const { subject, accountId, sessionVersion, resource } = record.binding;
+    const binding = { subject, accountId, sessionVersion, resource };
     const accessToken = randomCredential();
     await db.query(
       `insert into ${table} (digest, kind, binding, expires_at)
@@ -89,15 +86,12 @@ export async function exchangeCredential(input: {
       [digest(accessToken), binding, accessSeconds],
     );
 
-    let refreshToken: string | undefined;
-    if (offline && refreshUntil > Date.now()) {
-      refreshToken = randomCredential();
-      await db.query(
-        `insert into ${table} (digest, kind, binding, expires_at)
-         values ($1, 'refresh', $2, $3)`,
-        [digest(refreshToken), binding, new Date(refreshUntil)],
-      );
-    }
+    const refreshToken = randomCredential();
+    await db.query(
+      `insert into ${table} (digest, kind, binding, expires_at)
+       values ($1, 'refresh', $2, now() + $3 * interval '1 second')`,
+      [digest(refreshToken), binding, refreshSeconds],
+    );
 
     await db.query("commit");
     return {
@@ -105,7 +99,7 @@ export async function exchangeCredential(input: {
       access_token: accessToken,
       expires_in: accessSeconds,
       refresh_token: refreshToken,
-      scope: offline ? `${SCOPE} offline_access` : SCOPE,
+      scope: `${SCOPE} ${OFFLINE_SCOPE}`,
     };
   } catch (error) {
     await db.query("rollback");

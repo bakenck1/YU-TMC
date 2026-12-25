@@ -2,7 +2,7 @@ import "server-only";
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { consumeApiRateLimit, rateLimitedResponse } from "@/lib/security/rate-limiter";
+import { rateLimitedResponse } from "@/lib/security/rate-limiter";
 import {
   createSignedServerValue, SESSION_COOKIE_NAME, verifySessionToken, verifySignedServerValue,
 } from "@/lib/security/session";
@@ -12,6 +12,7 @@ import {
   CHATGPT_CLIENT, CHATGPT_REDIRECT, CONSENT_PATH, mcpConfig, OFFLINE_SCOPE, privateJson, SCOPE,
 } from "./config";
 import { digest, exchangeCredential, issueCode, randomCredential } from "./oauth-store";
+import { consumeMcpRateLimit } from "./rate-limit";
 import { resolveCurrentUserToken } from "@/lib/server/security/request-user";
 
 const pendingCookie = "yu_mcp_authorization";
@@ -22,7 +23,6 @@ const attempt = z.object({
   id: z.string().regex(credential),
   state: z.string(),
   challenge: z.string().regex(credential),
-  offline: z.boolean(),
   expires: z.number(),
 });
 
@@ -49,8 +49,8 @@ function redirect(url: URL) {
   return response;
 }
 
-async function limit(request: Request) {
-  const budget = await consumeApiRateLimit(request);
+async function limit(request: Request, kind: "oauth" | "token" = "oauth") {
+  const budget = await consumeMcpRateLimit(request, kind);
   return budget.allowed ? null : rateLimitedResponse(budget);
 }
 
@@ -86,7 +86,7 @@ export async function beginAuthorization(request: NextRequest) {
   }
 
   const id = randomCredential();
-  const authorization = { id, state, challenge, offline: scopes.includes(OFFLINE_SCOPE), expires: Date.now() + ttl * 1000 };
+  const authorization = { id, state, challenge, expires: Date.now() + ttl * 1000 };
   const login = new URL("/api/auth/yessenov", config.origin);
   login.searchParams.set("returnTo", `${CONSENT_PATH}?id=${id}`);
   const response = redirect(login);
@@ -153,7 +153,7 @@ export async function displayConsent(request: NextRequest) {
   if (limited) return limited;
   const context = await consentContext(request);
   if (!context) return expiredConsent();
-  return consentPage(`<h1>Подключение YU Inventory к ChatGPT</h1><p>Вы вошли как <strong>${escapeHtml(context.account.name)}</strong> (${escapeHtml(context.subject)}).</p><p>ChatGPT получит доступ на чтение данных в пределах прав вашей учётной записи.</p><form method="post" action="${CONSENT_PATH}?id=${context.authorization.id}"><button name="decision" value="allow">Подключить</button> <button name="decision" value="deny">Отмена</button></form>`);
+  return consentPage(`<h1>Подключение YU Inventory к ChatGPT</h1><p>Вы вошли как <strong>${escapeHtml(context.account.name)}</strong> (${escapeHtml(context.subject)}).</p><p>ChatGPT получит доступ на чтение в пределах ваших прав и сможет автоматически продлевать подключение, в том числе после закрытия этой вкладки.</p><form method="post" action="${CONSENT_PATH}?id=${context.authorization.id}"><button name="decision" value="allow">Подключить</button> <button name="decision" value="deny">Отмена</button></form>`);
 }
 
 async function form(request: Request) {
@@ -186,7 +186,7 @@ export async function confirmConsent(request: NextRequest) {
     const code = randomCredential();
     const issued = await issueCode(authorization.id, code, {
       subject, accountId: account.userId, sessionVersion: account.sessionVersion,
-      challenge: authorization.challenge, resource: config.resource, offline: authorization.offline,
+      challenge: authorization.challenge, resource: config.resource,
     });
     if (issued) callback.searchParams.set("code", code);
     else callback.searchParams.set("error", "access_denied");
@@ -203,7 +203,7 @@ export async function confirmConsent(request: NextRequest) {
 export async function redeemToken(request: NextRequest) {
   const config = mcpConfig();
   if (!config) return privateJson({ error: "not_found" }, 404);
-  const limited = await limit(request);
+  const limited = await limit(request, "token");
   if (limited) return limited;
   const fields = await form(request);
   if (fields?.get("client_id") !== CHATGPT_CLIENT) return privateJson({ error: "invalid_client" }, 400);
@@ -220,5 +220,6 @@ export async function redeemToken(request: NextRequest) {
     kind: isCode ? "code" : "refresh", credential: value,
     challenge: isCode ? digest(verifier) : null, resource: config.resource,
   });
+  console.info("inventory_mcp_oauth_exchange", { grant, outcome: token ? "issued" : "invalid_grant" });
   return token ? privateJson(token) : privateJson({ error: "invalid_grant" }, 400);
 }

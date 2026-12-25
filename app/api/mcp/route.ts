@@ -1,9 +1,10 @@
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { ApplicationError } from "@/lib/domain/application-error";
-import { consumeApiRateLimit, rateLimitedResponse } from "@/lib/security/rate-limiter";
+import { rateLimitedResponse } from "@/lib/security/rate-limiter";
 import { readLimitedBody } from "@/lib/server/http/request-body";
 import { mcpConfig, privateJson, RESOURCE_METADATA, SCOPE } from "@/lib/server/mcp/config";
 import { accountForToken } from "@/lib/server/mcp/oauth-store";
+import { consumeMcpRateLimit } from "@/lib/server/mcp/rate-limit";
 import { createInventoryMcp } from "@/lib/server/mcp/tools";
 
 export const runtime = "nodejs";
@@ -19,10 +20,10 @@ async function handle(request: Request) {
     return privateJson({ error: "forbidden_origin" }, 403);
   }
 
-  const limit = await consumeApiRateLimit(request);
-  if (!limit.allowed) return rateLimitedResponse(limit);
   const token = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(request.headers.get("authorization") ?? "")?.[1];
   const account = token ? await accountForToken(token, config.resource) : null;
+  const limit = await consumeMcpRateLimit(request, account ? "account" : "anonymous", account?.userId);
+  if (!limit.allowed) return rateLimitedResponse(limit);
   if (!account) {
     const isBrowserNavigation = request.method === "GET" &&
       (request.headers.get("accept") ?? "").includes("text/html");
@@ -30,7 +31,7 @@ async function handle(request: Request) {
       status: 401,
       headers: {
         "cache-control": "no-store",
-        "www-authenticate": `Bearer resource_metadata="${config.origin}${RESOURCE_METADATA}", scope="${SCOPE}"`,
+        "www-authenticate": `Bearer ${token ? 'error="invalid_token", ' : ""}resource_metadata="${config.origin}${RESOURCE_METADATA}", scope="${SCOPE}"`,
         ...(isBrowserNavigation ? { "content-type": "text/html; charset=utf-8" } : {}),
       },
     });

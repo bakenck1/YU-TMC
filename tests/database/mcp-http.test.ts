@@ -7,6 +7,7 @@ import { GET as mcpGet, POST as mcp } from "@/app/api/mcp/route";
 import { createSessionToken, SESSION_COOKIE_NAME } from "@/lib/security/session";
 import { CHATGPT_CLIENT, CHATGPT_REDIRECT, MCP_PATH, SCOPE } from "@/lib/server/mcp/config";
 import { digest } from "@/lib/server/mcp/oauth-store";
+import { consumeMcpRateLimit } from "@/lib/server/mcp/rate-limit";
 import {
   beginAuthorization, bindMcpSso, confirmConsent, displayConsent, mcpSsoContinuation, redeemToken,
 } from "@/lib/server/mcp/oauth";
@@ -21,7 +22,7 @@ const userId = randomUUID();
 const verifier = randomBytes(32).toString("base64url");
 const authorization = {
   client_id: CHATGPT_CLIENT, redirect_uri: CHATGPT_REDIRECT, response_type: "code",
-  code_challenge_method: "S256", code_challenge: digest(verifier), scope: `${SCOPE} offline_access`,
+  code_challenge_method: "S256", code_challenge: digest(verifier), scope: SCOPE,
   state: "test-connection-state", resource,
 };
 
@@ -70,7 +71,7 @@ describe("Inventory remote MCP", () => {
   });
 
   it("discovers the exact resource and blocks anonymous requests, foreign origins and unregistered redirects", async () => {
-    expect(await metadata().json()).toMatchObject({ resource, authorization_servers: [origin] });
+    expect(await metadata().json()).toMatchObject({ resource, authorization_servers: [origin], scopes_supported: [SCOPE, "offline_access"] });
     expect(await discovery().json()).toMatchObject({ code_challenge_methods_supported: ["S256"], issuer: origin });
     const unauthorized = await rpc("tools/list", {});
     expect(unauthorized.status).toBe(401);
@@ -140,7 +141,9 @@ describe("Inventory remote MCP", () => {
     expect((await token({ ...grant, code_verifier: randomBytes(32).toString("base64url") })).status).toBe(400);
     const redeemed = await token(grant);
     expect(redeemed.status).toBe(200);
-    const { access_token: access, refresh_token: refresh } = await redeemed.json();
+    const { access_token: access, refresh_token: refresh, scope } = await redeemed.json();
+    expect(refresh).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(scope).toBe(`${SCOPE} offline_access`);
     expect((await token(grant)).status).toBe(400);
 
     const initialized = await rpc("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "test", version: "1" } }, access);
@@ -154,11 +157,24 @@ describe("Inventory remote MCP", () => {
     const call = await (await rpc("tools/call", { name: "whoami", arguments: {} }, access)).json();
     expect(JSON.parse(call.result.content[0].text)).toMatchObject({ fullName: user.name, role: "employee" });
 
+    await database.query("update yu_inventory.mcp_credentials set expires_at = now() - interval '1 second' where digest = $1", [digest(access)]);
+    const expiredAccess = await rpc("tools/list", {}, access);
+    expect(expiredAccess.status).toBe(401);
+    expect(expiredAccess.headers.get("www-authenticate")).toContain('error="invalid_token"');
+    await database.query("update yu_inventory.mcp_credentials set expires_at = now() + interval '1 day' where digest = $1", [digest(refresh)]);
     const refreshed = await token({ grant_type: "refresh_token", refresh_token: refresh });
     expect(refreshed.status).toBe(200);
-    expect((await refreshed.json()).refresh_token).not.toBe(refresh);
+    const { access_token: renewedAccess, refresh_token: renewedRefresh } = await refreshed.json();
+    expect(renewedRefresh).not.toBe(refresh);
+    expect((await rpc("tools/call", { name: "whoami", arguments: {} }, renewedAccess)).status).toBe(200);
+    const renewal = await database.query("select expires_at > now() + interval '89 days' as renewed from yu_inventory.mcp_credentials where digest = $1", [digest(renewedRefresh)]);
+    expect(renewal.rows).toEqual([{ renewed: true }]);
     expect((await token({ grant_type: "refresh_token", refresh_token: refresh })).status).toBe(400);
     await database.query("update yu_inventory.users set version = version + 1 where id = $1", [userId]);
-    expect((await rpc("tools/list", {}, access)).status).toBe(401);
+    expect((await rpc("tools/list", {}, renewedAccess)).status).toBe(401);
+    const sharedGateway = new Request(resource);
+    for (let i = 0; i < 180; i++) await consumeMcpRateLimit(sharedGateway, "anonymous");
+    expect((await rpc("tools/list", {})).status).toBe(429);
+    expect((await token({ grant_type: "refresh_token", refresh_token: renewedRefresh })).status).toBe(400);
   });
 });
